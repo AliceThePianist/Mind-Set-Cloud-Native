@@ -17,6 +17,7 @@ public class SecurityConfig {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/interno/reservas/{solicitudId}").hasRole("SISTEMA")
                         .requestMatchers("/api/profesionales/mi-perfil", "/api/profesionales/mis-horarios/**").hasRole("PROFESIONAL")

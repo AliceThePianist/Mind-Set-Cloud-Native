@@ -33,6 +33,7 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/interno/usuarios/{id}/profesional-vigente")
                         .hasRole("SISTEMA")
                         .requestMatchers(HttpMethod.POST, "/api/usuarios/profesionales")
