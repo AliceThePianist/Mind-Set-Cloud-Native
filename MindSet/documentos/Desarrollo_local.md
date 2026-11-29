@@ -52,6 +52,12 @@ No existe registro público de administradores, cuenta fija ni inicializador ocu
 
 El endpoint de alta profesional no permite elegir el rol. El registro público también ignora cualquier rol enviado por el cliente. El CRUD administrativo preexistente se conserva por instrucción del proyecto; no habilita acceso al diario de otras personas.
 
+## Ejecución mediante Docker Compose
+
+La rama `features/docker` permite ejecutar las cuatro aplicaciones y PostgreSQL con la configuración descrita en [Docker_local.md](Docker_local.md). Mantiene los contratos siguientes y agrega comprobaciones de salud sin detalles de configuración.
+
+Compose publica PostgreSQL en `127.0.0.1:5433` por defecto para evitar interferir con instalaciones nativas. Las aplicaciones en contenedores utilizan `postgres:5432`. Los defaults para ejecución nativa de `application.properties` siguen apuntando a `localhost:5432`; si se ejecuta una aplicación nativa contra este PostgreSQL de Docker, definir `SPRING_DATASOURCE_URL` con el puerto publicado y su base correspondiente, además de las credenciales adecuadas. No cambiar ni recrear bases para resolver una diferencia de puertos.
+
 ## Contratos públicos
 
 Salvo registro y login, enviar `Authorization: Bearer <JWT>`. Un token ausente/inválido produce 401; un rol o propietario no permitido produce 403. Un recurso ausente produce 404, datos inválidos 400 y conflictos de negocio 409. Los campos de identidad y estado se determinan en el servidor.

@@ -59,6 +59,10 @@ La asignación dispone de un adaptador REST local provisional, desactivado por d
 
 Consulta la [guía de desarrollo local y contratos](MindSet/documentos/Desarrollo_local.md) para configurar los servicios, conocer los endpoints, las garantías de concurrencia y las verificaciones realizadas. La rama acumulativa de este desarrollo es `features/citas`; no se ha integrado en `main`.
 
+La rama `features/docker` incorpora la ejecución local de los cuatro servicios y PostgreSQL 17 mediante Docker Compose. La [guía de Docker local](MindSet/documentos/Docker_local.md) explica las claves compartidas, salud, persistencia y comprobaciones desde Postman. PostgreSQL se publica por defecto en `127.0.0.1:5433` y las APIs en 8081–8084, sin exposición pública. Se conserva el volumen `mindset_postgres_data`.
+
+La arquitectura propuesta con ECS/Fargate y RDS corresponde al diseño inicial. El objetivo actual de EP3 es avanzar por etapas hacia EC2 y las integraciones acordadas. Esta fase no implementa infraestructura AWS, Swarm, SQS/Lambda ni CI/CD.
+
 La [revisión técnica del backend](MindSet/documentos/Cierre_backend.md) detalla RF-01 a RF-19, reglas de negocio y 38 pruebas unitarias aprobadas. El [procedimiento de administrador de desarrollo](MindSet/documentos/Administrador_desarrollo.md) permite preparar una cuenta elegida por el operador, con simulación por defecto y sin credenciales fijas. Profesionales verifica la vigencia de las cuentas mediante un contrato interno de Usuarios; configurar `INTERNAL_API_KEY` en Usuarios, Profesionales y Citas antes de usar ese flujo.
 
 ## Autor
