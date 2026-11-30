@@ -1,0 +1,104 @@
+name: MindSet - configurar servicios cloud existentes
+
+on:
+  push:
+    branches: [features/ci-cd]
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: Plan no crea recursos; aplicar requiere confirmacion y aprobacion
+        type: choice
+        options: [plan, aplicar]
+        default: plan
+      confirmacion:
+        description: Escribir CONFIGURAR_CLOUD_MINDSET para aplicar
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mindset-configuracion-cloud
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan de EC2 SQS DLQ Lambda y HTTP API
+    if: >-
+      github.repository == 'AliceThePianist/Mind-Set-Cloud-Native' &&
+      github.ref == 'refs/heads/features/ci-cd' && github.actor == 'AliceThePianist' &&
+      vars.MINDSET_CLOUD_HABILITADO == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mindset-infra-plan
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      MINDSET_CLOUD_CONFIG: ${{ vars.MINDSET_CLOUD_CONFIG }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Probar scripts antes de solicitar credenciales
+        run: python3 -B -m unittest discover -s MindSet/scripts/tests -p 'test_*.py'
+      - name: Credenciales mediante OIDC
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Credenciales temporales del laboratorio
+        if: vars.AWS_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - run: python3 -B MindSet/scripts/cloud_existente.py --modo plan
+      - run: echo 'Plan de servicios consultado; no acredita configuracion aplicada ni flujo integrado.' >> "$GITHUB_STEP_SUMMARY"
+
+  aplicar:
+    name: Configurar SQS Lambda y Gateway con autorizacion
+    needs: plan
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.modo == 'aplicar' &&
+       inputs.confirmacion == 'CONFIGURAR_CLOUD_MINDSET') ||
+      (github.event_name == 'push' && vars.MINDSET_CLOUD_MODO == 'aplicar' &&
+       vars.MINDSET_CLOUD_CONFIRMACION == 'CONFIGURAR_CLOUD_MINDSET')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: mindset-infra-aplicar
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      MINDSET_CLOUD_CONFIG: ${{ vars.MINDSET_CLOUD_CONFIG }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Credenciales mediante OIDC
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Credenciales temporales del laboratorio
+        if: vars.AWS_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - run: python3 -B MindSet/scripts/cloud_existente.py --modo aplicar --confirmacion CONFIGURAR_CLOUD_MINDSET
