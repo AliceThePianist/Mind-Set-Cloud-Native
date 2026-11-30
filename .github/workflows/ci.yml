@@ -185,3 +185,62 @@ jobs:
       - name: Resumir alcance
         run: echo 'Cuatro imagenes publicadas; esto no acredita un despliegue EC2.' >> "$GITHUB_STEP_SUMMARY"
 
+
+  desplegar:
+    name: Actualizar aplicaciones en Swarm EC2
+    needs: publicacion
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.repository == 'AliceThePianist/Mind-Set-Cloud-Native' &&
+      github.ref == 'refs/heads/features/ci-cd' && github.actor == 'AliceThePianist' &&
+      vars.MINDSET_CD_HABILITADO == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: mindset-ec2
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: mindset-ec2-despliegue
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      MANAGER_INSTANCE_ID: ${{ vars.MANAGER_INSTANCE_ID }}
+      SSH_SECURITY_GROUP_ID: ${{ vars.SSH_SECURITY_GROUP_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: release-${{ github.sha }}
+      - name: Credenciales AWS mediante OIDC
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Credenciales temporales del laboratorio
+        if: vars.AWS_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Permitir SSH solo desde este runner
+        id: acceso
+        run: python3 -B MindSet/scripts/pipeline_aws.py abrir-ssh
+      - name: Transferir y actualizar las cuatro aplicaciones
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.EC2_SSH_KNOWN_HOSTS }}
+        run: bash MindSet/scripts/desplegar-ci.sh
+      - name: Cerrar la regla temporal creada por esta ejecucion
+        if: always() && steps.acceso.outputs.regla_id != ''
+        env:
+          REGLA_ID: ${{ steps.acceso.outputs.regla_id }}
+        run: python3 -B MindSet/scripts/pipeline_aws.py cerrar-ssh
