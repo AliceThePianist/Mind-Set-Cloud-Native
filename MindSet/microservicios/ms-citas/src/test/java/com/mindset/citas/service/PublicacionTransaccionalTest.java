@@ -6,9 +6,9 @@ import com.mindset.citas.model.SolicitudCita;
 import com.mindset.citas.repository.SolicitudCitaRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -71,7 +71,7 @@ class PublicacionTransaccionalTest {
         return new PreferenciaCita(null, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
     }
 
-    @Configuration(proxyBeanMethods = false)
+    @TestConfiguration(proxyBeanMethods = false)
     @EnableTransactionManagement
     static class Configuracion {
         @Bean TransaccionesSinRecursos transacciones() { return new TransaccionesSinRecursos(); }

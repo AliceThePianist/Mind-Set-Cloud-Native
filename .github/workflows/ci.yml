@@ -1,0 +1,187 @@
+name: MindSet - compilar probar publicar y desplegar
+
+on:
+  push:
+    branches: [features/ci-cd]
+    paths-ignore: ['**/*.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mindset-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  java:
+    name: Java 21 - ${{ matrix.servicio }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - servicio: ms-usuarios
+            base: usuarios_db
+          - servicio: ms-diario
+            base: diario_emocional_db
+          - servicio: ms-profesionales
+            base: profesionales_db
+          - servicio: ms-citas
+            base: solicitudes_cita_db
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: solo-pruebas-ci
+          POSTGRES_DB: ${{ matrix.base }}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/${{ matrix.base }}
+      POSTGRES_PASSWORD: solo-pruebas-ci
+      JWT_SECRET: eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=
+      INTERNAL_API_KEY: clave-interna-ficticia-ci-00000000
+      SQS_HABILITADO: 'false'
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: MindSet/microservicios/${{ matrix.servicio }}/pom.xml
+      - name: Compilar, probar y empaquetar, incluido el contexto Spring
+        working-directory: MindSet/microservicios/${{ matrix.servicio }}
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+      - name: Conservar resultados Java
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pruebas-${{ matrix.servicio }}
+          path: MindSet/microservicios/${{ matrix.servicio }}/target/surefire-reports/*.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  python:
+    name: Python, Swarm y seguridad del pipeline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Probar Lambda
+        run: python -B -m unittest discover -s MindSet/aws/lambda/citas_eventos -p 'test_*.py' -v
+      - name: Probar configuracion Swarm
+        run: python -B -m unittest discover -s MindSet/scripts/tests -p 'test_*.py' -v
+      - name: Validar workflows con actionlint
+        env:
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            -o "$RUNNER_TEMP/actionlint.tar.gz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes=
+
+  imagenes:
+    name: Imagen - ${{ matrix.servicio }}
+    needs: [java, python]
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.repository == 'AliceThePianist/Mind-Set-Cloud-Native' &&
+      github.ref == 'refs/heads/features/ci-cd' && github.actor == 'AliceThePianist'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio: [ms-usuarios, ms-diario, ms-profesionales, ms-citas]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Construir y publicar la imagen del commit
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: MindSet/microservicios/${{ matrix.servicio }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/alicethepianist/mindset-${{ matrix.servicio }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/AliceThePianist/Mind-Set-Cloud-Native
+          cache-from: type=gha,scope=${{ matrix.servicio }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.servicio }}
+      - name: Registrar digest inmutable
+        env:
+          SERVICIO: ${{ matrix.servicio }}
+          COMMIT: ${{ github.sha }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          s = os.environ['SERVICIO']
+          Path(f'imagen-{s}.json').write_text(json.dumps({
+            'servicio': s, 'commit': os.environ['COMMIT'],
+            'imagen': f"ghcr.io/alicethepianist/mindset-{s}@{os.environ['DIGEST']}"
+          }), encoding='utf-8')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: imagen-${{ matrix.servicio }}
+          path: imagen-${{ matrix.servicio }}.json
+          retention-days: 14
+
+  publicacion:
+    name: Verificar publicacion de cuatro imagenes
+    needs: imagenes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: imagen-*
+          path: imagenes
+          merge-multiple: true
+      - name: Generar manifiesto de version
+        env:
+          COMMIT: ${{ github.sha }}
+        run: python3 -B MindSet/scripts/ci_cd.py manifiesto --entrada imagenes --commit "$COMMIT" --salida release.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ github.sha }}
+          path: release.json
+          retention-days: 14
+      - name: Resumir alcance
+        run: echo 'Cuatro imagenes publicadas; esto no acredita un despliegue EC2.' >> "$GITHUB_STEP_SUMMARY"
+
