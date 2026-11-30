@@ -1,0 +1,9 @@
+{
+  "Records": [
+    {
+      "messageId": "mensaje-local-31",
+      "eventSource": "aws:sqs",
+      "body": "{\"version\":1,\"eventoId\":\"cita-solicitada-31\",\"tipo\":\"SOLICITUD_CITA_CREADA\",\"solicitudId\":31,\"ocurridoEn\":\"2026-11-30T12:00:00Z\"}"
+    }
+  ]
+}
