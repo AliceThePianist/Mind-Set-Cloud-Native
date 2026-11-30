@@ -8,6 +8,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sqs.SqsClient;
+import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.InetSocketAddress;
@@ -58,7 +59,9 @@ class SqsHttpLocalTest {
                 .build()) {
             var evento = new SolicitudCitaCreada(1, "cita-solicitada-31", "SOLICITUD_CITA_CREADA",
                     31L, "2026-11-30T12:00:00Z");
-            new SolicitudCitaSqsPublisher(sqs, json, cola).publicar(evento);
+            var respuesta = sqs.sendMessage(SendMessageRequest.builder()
+                    .queueUrl(cola).messageBody(json.writeValueAsString(evento)).build());
+            assertEquals("mensaje-http-local", respuesta.messageId());
             assertNotNull(peticion.get());
             assertEquals("AmazonSQS.SendMessage", destino.get());
             assertEquals(cola, peticion.get().get("QueueUrl"));

@@ -2,16 +2,17 @@ package com.mindset.citas.config;
 
 import com.mindset.citas.service.SolicitudCitaSqsPublisher;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import software.amazon.awssdk.services.sqs.SqsClient;
-import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SqsConfigTest {
     private final ApplicationContextRunner contexto = new ApplicationContextRunner()
             .withUserConfiguration(SqsConfig.class, SolicitudCitaSqsPublisher.class)
-            .withBean(JsonMapper.class, () -> JsonMapper.builder().build());
+            .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class));
 
     @Test void deshabilitadoNoCreaClienteNiNecesitaCredenciales() {
         contexto.run(c -> {
