@@ -1,6 +1,6 @@
 # MindSet — Docker Compose local
 
-Esta fase ejecuta los cuatro microservicios Java 21 y PostgreSQL 17 localmente. Conserva Spring Boot 4.1.1, los contratos REST y las reglas de negocio. EC2, Swarm, API Gateway, SQS, Lambda y CI/CD se implementarán en fases posteriores.
+Esta guía describe la ejecución local de los cuatro microservicios Java 21 y PostgreSQL 17. Conserva Spring Boot 4.1.1, los contratos REST y las reglas de negocio. La rama posterior `features/sqs-lambda` incorpora publicación SQS opcional: ver [SQS, Lambda y CloudWatch](SQS_Lambda_CloudWatch.md). Con `SQS_HABILITADO=false` se mantiene el funcionamiento local sin AWS.
 
 ## Preparación
 
@@ -95,6 +95,8 @@ Se conserva ddl-auto=update para desarrollo, sin cambiar a create/create-drop. A
 ```
 
 El script crea cuentas y registros ficticios nuevos, sin eliminar datos ni modificar cuentas existentes. Prepara su administrador mediante el SQL ya existente, limitado al ID y correo recién registrados, con acceso local de operador a PostgreSQL. Las contraseñas son aleatorias y solo se usan en memoria; no hay credenciales fijas ni creación automática de administradores al iniciar contenedores.
+
+En la rama de mensajería, conservar `SQS_HABILITADO=false` al ejecutar este script para que las pruebas funcionales locales no publiquen eventos de prueba en una cola AWS. Las pruebas reales de SQS se ejecutan separadamente según su guía.
 
 Comprueba las cuatro bases, login/JWT, 401/403, alta profesional administrativa, perfil, disponibilidad, diario y solicitud. Profesionales consulta realmente Usuarios. Con ProcesarCita habilita temporalmente en el proceso el adaptador REST síncrono existente, comprueba reserva e idempotencia y restaura la configuración anterior mediante finally. No modifica `.env` ni implementa una cola.
 

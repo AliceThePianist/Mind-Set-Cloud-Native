@@ -96,6 +96,14 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Define INTERNAL_API_KEY en el archivo .env}
       PROFESIONALES_URL: http://ms-profesionales:8083
       PROCESAMIENTO_LOCAL_HABILITADO: ${PROCESAMIENTO_LOCAL_HABILITADO:-false}
+      SQS_HABILITADO: ${SQS_HABILITADO:-false}
+      AWS_REGION: ${AWS_REGION:-}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
+      # Alternativa para credenciales temporales del laboratorio; vacias permiten usar el rol EC2.
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_EC2_METADATA_V1_DISABLED: "true"
     ports:
       - "127.0.0.1:8084:8084"
     depends_on:

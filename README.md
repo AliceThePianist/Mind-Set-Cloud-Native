@@ -55,13 +55,13 @@ El diagrama editable y su imagen exportada se encuentran en la carpeta `MindSet/
 
 Los cuatro microservicios cuentan con implementación REST, persistencia PostgreSQL y protección por roles y propietario. Usuarios permite el alta administrativa de profesionales; Profesionales administra perfiles, horarios y reservas; Citas conserva solicitudes y estados. Diario mantiene el registro personal y el resumen informativo semanal.
 
-La asignación dispone de un adaptador REST local provisional, desactivado por defecto. El procesamiento asíncrono, las notificaciones y la infraestructura descrita en la arquitectura propuesta todavía no están implementados. Las pruebas funcionales con Postman y la integración completa están pendientes.
+La asignación dispone de un adaptador REST local provisional, desactivado por defecto. `features/sqs-lambda` agrega publicación opcional de un evento al crear una solicitud y una Lambda Python que registra su recepción en CloudWatch. Esa recepción conserva `PENDIENTE`: no implementa la asignación asíncrona ni notificaciones. La comprobación contra recursos AWS se realiza manualmente según la guía de la fase.
 
 Consulta la [guía de desarrollo local y contratos](MindSet/documentos/Desarrollo_local.md) para configurar los servicios, conocer los endpoints, las garantías de concurrencia y las verificaciones realizadas. La rama acumulativa de este desarrollo es `features/citas`; no se ha integrado en `main`.
 
 La rama `features/docker` incorpora la ejecución local de los cuatro servicios y PostgreSQL 17 mediante Docker Compose. La [guía de Docker local](MindSet/documentos/Docker_local.md) explica las claves compartidas, salud, persistencia y comprobaciones desde Postman. PostgreSQL se publica por defecto en `127.0.0.1:5433` y las APIs en 8081–8084, sin exposición pública. Se conserva el volumen `mindset_postgres_data`.
 
-La arquitectura propuesta con ECS/Fargate y RDS corresponde al diseño inicial. El objetivo actual de EP3 es avanzar por etapas hacia EC2 y las integraciones acordadas. Esta fase no implementa infraestructura AWS, Swarm, SQS/Lambda ni CI/CD.
+La arquitectura propuesta con ECS/Fargate y RDS corresponde al diseño inicial. El objetivo actual de EP3 utiliza EC2 y las integraciones acordadas. El usuario confirmó el despliegue funcional de los cuatro servicios y PostgreSQL en EC2; esa instancia se administra manualmente. La [guía de SQS, Lambda y CloudWatch](MindSet/documentos/SQS_Lambda_CloudWatch.md) documenta contrato, permisos, variables, configuración desde consola y límites de entrega del productor. Swarm y CI/CD quedan para fases posteriores.
 
 La [revisión técnica del backend](MindSet/documentos/Cierre_backend.md) detalla RF-01 a RF-19, reglas de negocio y 38 pruebas unitarias aprobadas. El [procedimiento de administrador de desarrollo](MindSet/documentos/Administrador_desarrollo.md) permite preparar una cuenta elegida por el operador, con simulación por defecto y sin credenciales fijas. Profesionales verifica la vigencia de las cuentas mediante un contrato interno de Usuarios; configurar `INTERNAL_API_KEY` en Usuarios, Profesionales y Citas antes de usar ese flujo.
 

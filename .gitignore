@@ -31,6 +31,12 @@ replay_pid*
 .env.*
 !.env.example
 
+# Archivos locales de Python y credenciales AWS
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.aws/
+
 # Archivos temporales de Office y del sistema
 ~$*
 .DS_Store
