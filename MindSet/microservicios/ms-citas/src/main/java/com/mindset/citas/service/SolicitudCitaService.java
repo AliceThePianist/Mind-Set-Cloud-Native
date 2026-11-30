@@ -2,6 +2,8 @@ package com.mindset.citas.service;
 import com.mindset.citas.model.*;
 import com.mindset.citas.repository.SolicitudCitaRepository;
 import com.mindset.citas.controller.PreferenciaCita;
+import com.mindset.citas.event.SolicitudCitaCreada;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.AccessDeniedException;
@@ -11,7 +13,11 @@ import java.util.*;
 @Service
 public class SolicitudCitaService {
     private final SolicitudCitaRepository solicitudes;
-    public SolicitudCitaService(SolicitudCitaRepository solicitudes) { this.solicitudes = solicitudes; }
+    private final ApplicationEventPublisher eventos;
+    public SolicitudCitaService(SolicitudCitaRepository solicitudes, ApplicationEventPublisher eventos) {
+        this.solicitudes = solicitudes;
+        this.eventos = eventos;
+    }
     @Transactional
     public SolicitudCita crear(Long estudianteId, PreferenciaCita datos) {
         if (datos == null) throw new IllegalArgumentException("Indica una fecha o un rango horario");
@@ -35,7 +41,9 @@ public class SolicitudCitaService {
         solicitud.setEstudianteActivo(estudianteId);
         solicitud.setEstado(EstadoSolicitud.PENDIENTE);
         solicitud.setDesde(desde); solicitud.setHasta(hasta); solicitud.setCreadaEn(Instant.now());
-        return solicitudes.saveAndFlush(solicitud);
+        SolicitudCita guardada = solicitudes.saveAndFlush(solicitud);
+        eventos.publishEvent(SolicitudCitaCreada.de(guardada));
+        return guardada;
     }
     public List<SolicitudCita> historial(Long estudianteId) {
         return solicitudes.findByEstudianteIdOrderByCreadaEnDesc(estudianteId);
