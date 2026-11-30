@@ -25,6 +25,7 @@ replay_pid*
 *.rar
 *.7z
 *.tar.gz
+*.tar
 
 # Variables de entorno locales
 .env
