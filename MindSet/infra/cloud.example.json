@@ -1,0 +1,21 @@
+{
+  "manager_instance_id": "REEMPLAZAR_ID_MANAGER",
+  "sqs": {
+    "origen": "mindset-citas-eventos",
+    "dlq": "mindset-citas-eventos-dlq",
+    "permitir_crear": false
+  },
+  "lambda": {
+    "nombre": "mindset-citas-eventos",
+    "rol_arn": "REEMPLAZAR_ARN_ROL_EXISTENTE",
+    "runtime": "python3.14",
+    "permitir_crear": false,
+    "activar_consumidor": false
+  },
+  "gateway": {
+    "api_id": "REEMPLAZAR_ID_HTTP_API",
+    "stage": "$default",
+    "configurar": false,
+    "rutas": []
+  }
+}

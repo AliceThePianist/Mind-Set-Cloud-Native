@@ -13,13 +13,20 @@ import urllib.request
 from ci_cd import contexto_autorizado
 
 
+class AwsError(RuntimeError):
+    def __init__(self, servicio, operacion, codigo):
+        self.codigo = codigo
+        super().__init__("AWS rechazo " + servicio + " " + operacion + " (" + codigo + "); revisar permisos y configuracion")
+
+
 def aws(*argumentos, payload=None):
     comando = ["aws", *argumentos, "--output", "json", "--no-cli-pager"]
     if payload is not None:
         comando += ["--cli-input-json", json.dumps(payload)]
     p = subprocess.run(comando, capture_output=True, text=True)
     if p.returncode:
-        raise RuntimeError("AWS rechazo " + " ".join(argumentos[:2]) + "; revisar permisos y configuracion")
+        codigo = re.search(r"\(([A-Za-z0-9.]+)\)", p.stderr)
+        raise AwsError(argumentos[0], argumentos[1], codigo.group(1) if codigo else "CLIError")
     return json.loads(p.stdout) if p.stdout.strip() else {}
 
 
