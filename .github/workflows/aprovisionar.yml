@@ -1,0 +1,112 @@
+name: MindSet - aprovisionamiento cloud del worker
+
+on:
+  push:
+    branches: [features/ci-cd]
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: Plan no crea recursos; aplicar requiere confirmacion y aprobacion
+        type: choice
+        options: [plan, aplicar]
+        default: plan
+      confirmacion:
+        description: Escribir APROVISIONAR_WORKER_MINDSET para aplicar
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mindset-aprovisionamiento-worker
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Validar parametros del worker sin crearlo
+    if: >-
+      github.repository == 'AliceThePianist/Mind-Set-Cloud-Native' &&
+      github.ref == 'refs/heads/features/ci-cd' && github.actor == 'AliceThePianist' &&
+      vars.MINDSET_APROVISIONAMIENTO_HABILITADO == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mindset-infra-plan
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      WORKER_PROVISION_ID: ${{ vars.WORKER_PROVISION_ID }}
+      WORKER_AMI_ID: ${{ vars.WORKER_AMI_ID }}
+      WORKER_SUBNET_ID: ${{ vars.WORKER_SUBNET_ID }}
+      WORKER_SECURITY_GROUP_IDS: ${{ vars.WORKER_SECURITY_GROUP_IDS }}
+      WORKER_KEY_NAME: ${{ vars.WORKER_KEY_NAME }}
+      WORKER_INSTANCE_TYPE: ${{ vars.WORKER_INSTANCE_TYPE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Credenciales mediante OIDC
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Credenciales temporales del laboratorio
+        if: vars.AWS_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - run: python3 -B MindSet/scripts/pipeline_aws.py aprovisionar --modo plan
+      - run: echo 'Plan consultado; no acredita recursos creados ni despliegue de aplicaciones.' >> "$GITHUB_STEP_SUMMARY"
+
+  aplicar:
+    name: Crear worker nuevo mediante pipeline
+    needs: plan
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.modo == 'aplicar' &&
+       inputs.confirmacion == 'APROVISIONAR_WORKER_MINDSET') ||
+      (github.event_name == 'push' && vars.MINDSET_APROVISIONAMIENTO_MODO == 'aplicar' &&
+       vars.MINDSET_APROVISIONAMIENTO_CONFIRMACION == 'APROVISIONAR_WORKER_MINDSET')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: mindset-infra-aplicar
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      WORKER_PROVISION_ID: ${{ vars.WORKER_PROVISION_ID }}
+      WORKER_AMI_ID: ${{ vars.WORKER_AMI_ID }}
+      WORKER_SUBNET_ID: ${{ vars.WORKER_SUBNET_ID }}
+      WORKER_SECURITY_GROUP_IDS: ${{ vars.WORKER_SECURITY_GROUP_IDS }}
+      WORKER_KEY_NAME: ${{ vars.WORKER_KEY_NAME }}
+      WORKER_INSTANCE_TYPE: ${{ vars.WORKER_INSTANCE_TYPE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Credenciales mediante OIDC
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Credenciales temporales del laboratorio
+        if: vars.AWS_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - run: python3 -B MindSet/scripts/pipeline_aws.py aprovisionar --modo aplicar --confirmacion APROVISIONAR_WORKER_MINDSET
