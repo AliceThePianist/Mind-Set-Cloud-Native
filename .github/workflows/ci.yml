@@ -6,6 +6,11 @@ on:
     paths-ignore: ['**/*.md']
   pull_request:
   workflow_dispatch:
+    inputs:
+      desplegar:
+        description: Solicitar despliegue EC2 con aprobacion del entorno
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -190,7 +195,8 @@ jobs:
     name: Actualizar aplicaciones en Swarm EC2
     needs: publicacion
     if: >-
-      github.event_name != 'pull_request' &&
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[desplegar-mindset]')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.desplegar)) &&
       github.repository == 'AliceThePianist/Mind-Set-Cloud-Native' &&
       github.ref == 'refs/heads/features/ci-cd' && github.actor == 'AliceThePianist' &&
       vars.MINDSET_CD_HABILITADO == 'true'
