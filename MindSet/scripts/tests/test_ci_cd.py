@@ -25,7 +25,7 @@ def release():
 
 
 def servicios():
-    return [{"Spec": {"Name": "mindset_" + s, "Mode": {"Replicated": {"Replicas": 1}},
+    return [{"Spec": {"Name": "mindset_" + s, "Mode": {"Replicated": {"Replicas": 2 if s == "ms-diario" else 1}},
                       "TaskTemplate": {"ContainerSpec": {"Image": "imagen-anterior"}}}}
             for s in (*cd.SERVICIOS, "postgres")]
 

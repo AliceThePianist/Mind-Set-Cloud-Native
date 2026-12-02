@@ -1,6 +1,7 @@
 """Manifiesto inmutable y actualizacion de aplicaciones de un Swarm ya operativo."""
 
 import argparse
+import copy
 import json
 import os
 from pathlib import Path
@@ -76,12 +77,50 @@ def verificar_precondiciones(servicios):
     if pg["Spec"]["Mode"]["Replicated"]["Replicas"] != 1:
         raise ValueError("PostgreSQL debe conservar exactamente una replica")
     for servicio in servicios:
-        if servicio["Spec"]["Mode"]["Replicated"]["Replicas"] < 1:
-            raise ValueError("Los servicios deben estar activos antes de actualizar")
+        esperado = 2 if servicio["Spec"]["Name"] == "mindset_ms-diario" else 1
+        if servicio["Spec"]["Mode"]["Replicated"]["Replicas"] != esperado:
+            raise ValueError("Conservar cinco servicios y seis tareas, incluidas dos replicas de Diario")
     return por_nombre
 
 
-def esperar_servicio(nombre, imagen, commit, limite=600):
+def verificar_persistencia(pg):
+    montajes = pg["Spec"]["TaskTemplate"]["ContainerSpec"].get("Mounts", [])
+    if not any(m.get("Type") == "volume" and m.get("Source") == "mindset_postgres_data"
+               and m.get("Target") == "/var/lib/postgresql/data" for m in montajes):
+        raise ValueError("PostgreSQL no utiliza el volumen persistente esperado")
+
+
+def spec_conservada(servicio):
+    spec = copy.deepcopy(servicio["Spec"])
+    if spec["Name"] != "mindset_postgres":
+        contenedor = spec["TaskTemplate"]["ContainerSpec"]
+        contenedor.pop("Image", None)
+        etiquetas = contenedor.setdefault("Labels", {})
+        etiquetas.pop("org.opencontainers.image.revision", None)
+        spec.setdefault("Labels", {}).pop("mindset.commit", None)
+    return spec
+
+
+def verificar_conservacion(antes, despues):
+    actuales = verificar_precondiciones(despues)
+    for nombre, previo in antes.items():
+        if spec_conservada(previo) != spec_conservada(actuales[nombre]):
+            raise RuntimeError("Cambio ajeno a imagen/revision detectado en " + nombre)
+
+
+def verificar_cluster():
+    ids = docker("node", "ls", "-q").split()
+    nodos = inspeccionar("node", "inspect", *ids) if ids else []
+    roles = sorted(n["Spec"]["Role"] for n in nodos)
+    if roles != ["manager", "worker"] or any(
+            n["Status"]["State"] != "ready" or n["Spec"]["Availability"] != "active" for n in nodos):
+        raise ValueError("Se requieren el manager y worker existentes, Ready y Active")
+    red = inspeccionar("network", "inspect", "mindset_backend")[0]
+    if red.get("Driver") != "overlay" or red.get("Scope") != "swarm":
+        raise ValueError("No se encontro la red overlay mindset_backend")
+
+
+def esperar_servicio(nombre, imagen, commit, limite=600, replicas_esperadas=None):
     fin = time.monotonic() + limite
     while time.monotonic() < fin:
         servicio = inspeccionar("service", "inspect", nombre)[0]
@@ -91,9 +130,13 @@ def esperar_servicio(nombre, imagen, commit, limite=600):
         ids = docker("service", "ps", nombre, "-q", "--no-trunc", "--filter", "desired-state=running").split()
         tareas = inspeccionar("inspect", *ids) if ids else []
         replicas = servicio["Spec"]["Mode"]["Replicated"]["Replicas"]
+        if replicas_esperadas is not None and replicas != replicas_esperadas:
+            raise RuntimeError("Cambio inesperado de replicas en " + nombre)
         if (estado == "completed" and imagen_de(servicio) == imagen
                 and servicio["Spec"].get("Labels", {}).get("mindset.commit") == commit
                 and len(tareas) == replicas
+                and (nombre != "mindset_ms-diario" or replicas != 2
+                     or len({t.get("NodeID") for t in tareas}) == 2)
                 and all(t["Status"]["State"] == "running"
                         and t["Spec"]["ContainerSpec"]["Image"] == imagen for t in tareas)):
             return
@@ -122,6 +165,8 @@ def desplegar(args):
         raise ValueError("El despliegue requiere el manager Swarm ya configurado")
     servicios = verificar_precondiciones(inspeccionar("service", "inspect", *[
         "mindset_" + s for s in (*SERVICIOS, "postgres")]))
+    verificar_persistencia(servicios["mindset_postgres"])
+    verificar_cluster()
     if docker("ps", "-q", "--filter", "label=com.docker.compose.project=mindset").strip():
         raise ValueError("Compose activo: realizar primero la transicion manual a Swarm")
     pg_id = docker("ps", "-q", "--filter", "label=com.docker.swarm.service.name=mindset_postgres").split()
@@ -160,9 +205,12 @@ def desplegar(args):
                "--label-add", "mindset.commit=" + release["commit"],
                "--container-label-add", "org.opencontainers.image.revision=" + release["commit"],
                "mindset_" + nombre)
-        esperar_servicio("mindset_" + nombre, referencia, release["commit"])
+        replicas = servicios["mindset_" + nombre]["Spec"]["Mode"]["Replicated"]["Replicas"]
+        esperar_servicio("mindset_" + nombre, referencia, release["commit"], replicas_esperadas=replicas)
+        verificar_conservacion(servicios, inspeccionar("service", "inspect", *servicios))
         print("Actualizacion verificada:", nombre, referencia, flush=True)
     salud()
+    verificar_cluster()
     print("DESPLIEGUE_VERIFICADO commit=" + release["commit"] + " ejecucion=" + args.ejecucion)
     print("PostgreSQL no se actualizo; pruebas funcionales publicas completas pendientes del operador.")
 

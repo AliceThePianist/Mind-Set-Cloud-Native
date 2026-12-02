@@ -19,7 +19,8 @@ printf '%s\n' "$SSH_PRIVATE_KEY" > "$temporal/clave"
 printf '%s\n' "$SSH_KNOWN_HOSTS" > "$temporal/known_hosts"
 chmod 600 "$temporal/clave" "$temporal/known_hosts"
 opciones=(-i "$temporal/clave" -o BatchMode=yes -o IdentitiesOnly=yes
-  -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temporal/known_hosts" -o ConnectTimeout=15)
+  -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$temporal/known_hosts" -o ConnectTimeout=15
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
 destino="/home/ec2-user/mindset-releases/${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 ssh "${opciones[@]}" "ec2-user@$EC2_HOST" "install -d -m 700 '$destino'"
 scp "${opciones[@]}" release.json MindSet/scripts/ci_cd.py "ec2-user@$EC2_HOST:$destino/"
