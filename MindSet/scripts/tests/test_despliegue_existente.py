@@ -91,6 +91,15 @@ class PreservacionSwarmTest(unittest.TestCase):
         with patch.object(cd, "docker", return_value="a"), patch.object(cd, "inspeccionar", return_value=nodos), self.assertRaises(ValueError):
             cd.verificar_cluster()
 
+    def test_etiquetas_ausentes_o_nulas_son_equivalentes(self):
+        original = stack()[0]
+        original["Spec"]["Labels"] = None
+        original["Spec"]["TaskTemplate"]["ContainerSpec"]["Labels"] = None
+        nuevo = copy.deepcopy(original)
+        nuevo["Spec"]["Labels"] = {"mindset.commit": SHA}
+        nuevo["Spec"]["TaskTemplate"]["ContainerSpec"]["Labels"] = {"org.opencontainers.image.revision": SHA}
+        self.assertEqual(cd.spec_conservada(original), cd.spec_conservada(nuevo))
+
 
 class DespliegueSimuladoTest(unittest.TestCase):
     def simular(self, carpeta, fallo_respaldo=False, fallo_servicio=False):

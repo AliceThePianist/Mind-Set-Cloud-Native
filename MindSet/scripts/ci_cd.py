@@ -95,9 +95,10 @@ def spec_conservada(servicio):
     if spec["Name"] != "mindset_postgres":
         contenedor = spec["TaskTemplate"]["ContainerSpec"]
         contenedor.pop("Image", None)
-        etiquetas = contenedor.setdefault("Labels", {})
+        etiquetas = contenedor["Labels"] = contenedor.get("Labels") or {}
         etiquetas.pop("org.opencontainers.image.revision", None)
-        spec.setdefault("Labels", {}).pop("mindset.commit", None)
+        spec["Labels"] = spec.get("Labels") or {}
+        spec["Labels"].pop("mindset.commit", None)
     return spec
 
 
@@ -201,7 +202,7 @@ def desplegar(args):
     (directorio / (prefijo + "-imagenes-anteriores.json")).write_text(json.dumps(anterior, indent=2), encoding="utf-8")
     for nombre in SERVICIOS:
         referencia = release["imagenes"][nombre]
-        docker("service", "update", "--detach=true", "--image", referencia,
+        docker("service", "update", "--detach=true", "--no-resolve-image", "--image", referencia,
                "--label-add", "mindset.commit=" + release["commit"],
                "--container-label-add", "org.opencontainers.image.revision=" + release["commit"],
                "mindset_" + nombre)
