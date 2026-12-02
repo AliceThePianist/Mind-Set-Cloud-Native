@@ -108,9 +108,9 @@ class CloudExistenteTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cloud.validar_config(cfg)
 
-    def test_requiere_nueve_rutas_reales_y_autorizaciones_booleanas(self):
+    def test_requiere_rutas_reales_y_autorizaciones_booleanas(self):
         cfg = configuracion()
-        cfg["gateway"]["rutas"].pop()
+        cfg["gateway"]["rutas"].clear()
         with self.assertRaises(ValueError):
             cloud.validar_config(cfg)
         cfg = configuracion()
@@ -145,8 +145,9 @@ class CloudExistenteTest(unittest.TestCase):
         with patch.object(cloud, "aws", side_effect=respuesta) as aws:
             cloud.aplicar(configuracion(), estado)
         cambios = [json.loads(c.args[-1]) for c in aws.call_args_list if c.args[1] == "set-queue-attributes"]
-        self.assertTrue(all(int(c["MessageRetentionPeriod"]) >= 1209600 for c in cambios))
-        self.assertEqual("5", json.loads(cambios[1]["RedrivePolicy"])["maxReceiveCount"])
+        self.assertTrue(all(int(c.get("MessageRetentionPeriod", "1209600")) >= 1209600 for c in cambios))
+        redrive = next(c["RedrivePolicy"] for c in cambios if "RedrivePolicy" in c)
+        self.assertEqual("5", json.loads(redrive)["maxReceiveCount"])
 
     def test_recurso_ausente_sin_autorizacion_no_hace_mutaciones(self):
         estado = self.estado()
@@ -191,8 +192,10 @@ class CloudExistenteTest(unittest.TestCase):
     def test_activacion_del_consumidor_requiere_el_booleano_explicito(self):
         cfg = configuracion()
         cfg["lambda"]["activar_consumidor"] = True
+        estado = self.estado()
+        estado["mappings"][0]["State"] = "Disabled"
         with patch.object(cloud, "aws", side_effect=respuesta) as aws:
-            cloud.aplicar(cfg, self.estado())
+            cloud.aplicar(cfg, estado)
         trigger = next(c.kwargs["payload"] for c in aws.call_args_list if c.args[1] == "update-event-source-mapping")
         self.assertTrue(trigger["Enabled"])
 

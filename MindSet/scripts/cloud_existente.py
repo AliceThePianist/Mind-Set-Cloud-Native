@@ -47,10 +47,14 @@ def validar_config(config):
         if type(objeto[clave]) is not bool:
             raise ValueError("Las autorizaciones deben ser booleanos JSON")
     rutas = gateway["rutas"]
-    if not re.fullmatch(r"[a-z0-9]+", gateway["api_id"]) or len(rutas) != 9:
-        raise ValueError("Configurar HTTP API real y sus nueve rutas existentes")
-    if len({r["route_key"] for r in rutas}) != 9:
-        raise ValueError("Las nueve rutas deben ser distintas")
+    if not re.fullmatch(r"[a-z0-9]+", gateway["api_id"]) or not rutas:
+        raise ValueError("Configurar HTTP API real y todas sus rutas existentes")
+    if len({r["route_key"] for r in rutas}) != len(rutas):
+        raise ValueError("Las rutas deben ser distintas")
+    if type(config.get("solo_existentes", False)) is not bool:
+        raise ValueError("solo_existentes debe ser booleano JSON")
+    if config.get("solo_existentes") and (sqs["permitir_crear"] or funcion["permitir_crear"]):
+        raise ValueError("El modo de recursos existentes no permite autorizar creaciones")
     for ruta in rutas:
         if (not re.fullmatch(r"(?:GET|POST|PUT|PATCH|DELETE|ANY) /api/(?:usuarios|diario|profesionales|citas)(?:/[A-Za-z0-9_{}+/-]+)?", ruta["route_key"])
                 or ".." in ruta["route_key"] or not re.fullmatch(r"[a-z0-9]+", ruta["integration_id"])):
@@ -61,17 +65,27 @@ def validar_config(config):
 def plan(config):
     cuenta = aws("sts", "get-caller-identity")["Account"]
     region = os.environ["AWS_REGION"]
+    if config.get("cuenta_aws", cuenta) != cuenta or config.get("region", region) != region:
+        raise ValueError("La identidad AWS no corresponde a la cuenta/region del manifiesto")
     if not re.fullmatch(r"[a-z]{2}-[a-z]+-[0-9]", region) or ":" + cuenta + ":" not in config["lambda"]["rol_arn"]:
         raise ValueError("Region o cuenta del rol no coinciden con el entorno")
     manager = aws("ec2", "describe-instances", "--instance-ids", config["manager_instance_id"])["Reservations"][0]["Instances"][0]
     if manager["State"]["Name"] != "running" or not manager.get("PublicIpAddress"):
         raise ValueError("El manager debe estar en ejecucion con IPv4 publica")
+    if (config.get("manager_ipv4", manager["PublicIpAddress"]) != manager["PublicIpAddress"]
+            or config.get("vpc_id", manager.get("VpcId")) != manager.get("VpcId")):
+        raise ValueError("La IPv4/VPC del manager no coincide con la infraestructura prevista")
+    if config.get("worker_instance_id"):
+        worker = aws("ec2", "describe-instances", "--instance-ids", config["worker_instance_id"])["Reservations"][0]["Instances"][0]
+        if (worker["State"]["Name"] != "running" or worker["InstanceId"] == manager["InstanceId"]
+                or worker["VpcId"] != manager["VpcId"]):
+            raise ValueError("El worker manual debe estar operativo en la VPC del manager")
     g = config["gateway"]
     api = aws("apigatewayv2", "get-api", "--api-id", g["api_id"])
     stage = aws("apigatewayv2", "get-stage", "--api-id", g["api_id"], "--stage-name", g["stage"])
     rutas = aws("apigatewayv2", "get-routes", "--api-id", g["api_id"])["Items"]
     if api["ProtocolType"] != "HTTP" or {r["RouteKey"] for r in rutas} != {r["route_key"] for r in g["rutas"]}:
-        raise ValueError("La API o sus nueve rutas no coinciden; no se crean ni eliminan rutas")
+        raise ValueError("La API o sus rutas no coinciden; no se crean ni eliminan rutas")
     if g["configurar"] and not stage.get("AutoDeploy"):
         raise ValueError("Para actualizar integraciones se requiere el stage con AutoDeploy ya habilitado")
     integraciones = {}
@@ -109,12 +123,23 @@ def plan(config):
     arn_funcion = "arn:aws:lambda:" + region + ":" + cuenta + ":function:" + nombre
     if funcion and (funcion["Role"] != config["lambda"]["rol_arn"] or funcion.get("PackageType", "Zip") != "Zip"):
         raise ValueError("La funcion existente no coincide con el rol o paquete esperado")
+    if funcion and funcion.get("Handler", "lambda_function.lambda_handler") != "lambda_function.lambda_handler":
+        raise ValueError("El handler existente no coincide; no sustituir codigo de otra funcion")
     mappings = aws("lambda", "list-event-source-mappings", "--event-source-arn", colas["origen"]["arn"])["EventSourceMappings"]
     if len(mappings) > 1 or any(m["FunctionArn"] != arn_funcion or m.get("FilterCriteria") for m in mappings):
         raise ValueError("Consumidores o filtros inesperados; no competir con otro consumidor")
+    if config["lambda"].get("mapping_uuid") and (
+            len(mappings) != 1 or mappings[0]["UUID"] != config["lambda"]["mapping_uuid"]):
+        raise ValueError("El trigger no coincide con el event source mapping existente")
+    if config["lambda"].get("conservar_habilitado") and (
+            not mappings or mappings[0].get("State") != "Enabled"):
+        raise ValueError("El trigger existente debe continuar habilitado antes de configurar")
     grupos = aws("logs", "describe-log-groups", "--log-group-name-prefix", "/aws/lambda/" + nombre).get("logGroups", [])
     grupo_existe = any(g["logGroupName"] == "/aws/lambda/" + nombre for g in grupos)
-    print("PLAN_CLOUD_VALIDADO: EC2 y nueve rutas existentes; SQS/DLQ/Lambda inspeccionadas sin mutaciones.")
+    if config.get("solo_existentes") and (any(c["url"] is None for c in colas.values())
+                                          or funcion is None or not mappings or not grupo_existe):
+        raise ValueError("Falta un recurso existente: no se intentara crear ni sustituir")
+    print("PLAN_CLOUD_VALIDADO: EC2 y rutas existentes; SQS/DLQ/Lambda inspeccionadas sin mutaciones.")
     print("Colas ausentes:", sum(c["url"] is None for c in colas.values()), "; Lambda ausente:", funcion is None,
           "; cambios de URI propuestos:", sum(i["actual"] != i["deseada"] for i in integraciones.values()))
     return {"colas": colas, "funcion": funcion, "mappings": mappings, "integraciones": integraciones, "grupo_existe": grupo_existe}
@@ -130,6 +155,9 @@ def paquete_lambda():
 
 def aplicar(config, estado):
     colas, funcion = estado["colas"], config["lambda"]
+    if config.get("solo_existentes") and (any(c["url"] is None for c in colas.values())
+            or estado["funcion"] is None or not estado["mappings"] or not estado["grupo_existe"]):
+        raise ValueError("Recurso ausente en modo solo_existentes; ninguna creacion permitida")
     if (any(c["url"] is None for c in colas.values()) and not config["sqs"]["permitir_crear"]
             or estado["funcion"] is None and not funcion["permitir_crear"]):
         raise ValueError("Faltan recursos y su creacion no fue autorizada en el manifiesto")
@@ -139,13 +167,18 @@ def aplicar(config, estado):
         atributos = {"MessageRetentionPeriod": str(max(retencion, int(cola["atributos"].get("MessageRetentionPeriod", 0)))),
                      "SqsManagedSseEnabled": "true"}
         if clave == "origen":
-            atributos.update(VisibilityTimeout="180", ReceiveMessageWaitTimeSeconds="20",
+            timeout = estado["funcion"].get("Timeout", 15) if estado["funcion"] else 15
+            atributos.update(VisibilityTimeout=str(max(180, 6 * timeout, int(cola["atributos"].get("VisibilityTimeout", 0)))), ReceiveMessageWaitTimeSeconds="20",
                              RedrivePolicy=json.dumps({"deadLetterTargetArn": colas["dlq"]["arn"], "maxReceiveCount": "5"}))
         if cola["url"] is None:
             cola["url"] = aws("sqs", "create-queue", "--queue-name", config["sqs"][clave], "--attributes", json.dumps(atributos), "--tags", "Project=MindSet")["QueueUrl"]
             time.sleep(1)  # SQS requiere esperar antes de operar sobre una cola recien creada.
         else:
-            aws("sqs", "set-queue-attributes", "--queue-url", cola["url"], "--attributes", json.dumps(atributos))
+            cambios = {k: v for k, v in atributos.items() if (
+                json.loads(cola["atributos"].get(k, "{}")) != json.loads(v)
+                if k == "RedrivePolicy" else cola["atributos"].get(k) != v)}
+            if cambios:
+                aws("sqs", "set-queue-attributes", "--queue-url", cola["url"], "--attributes", json.dumps(cambios))
     grupo = "/aws/lambda/" + funcion["nombre"]
     if not estado["grupo_existe"]:
         aws("logs", "create-log-group", "--log-group-name", grupo)
@@ -161,13 +194,10 @@ def aplicar(config, estado):
             aws("lambda", "create-function", "--zip-file", binario, payload={**campos, "Role": funcion["rol_arn"]})
             aws("lambda", "wait", "function-active-v2", "--function-name", funcion["nombre"])
         else:
-            # Conservar rol, variables y red existentes. No publicar configuraciones privadas en logs.
-            aws("lambda", "update-function-configuration", payload={**campos, "RevisionId": estado["funcion"]["RevisionId"]})
-            aws("lambda", "wait", "function-updated-v2", "--function-name", funcion["nombre"])
+            # Una funcion operativa conserva runtime, memoria, timeout, rol, variables y red.
             if estado["funcion"].get("CodeSha256") != base64.b64encode(hashlib.sha256(paquete).digest()).decode("ascii"):
-                actual = aws("lambda", "get-function-configuration", "--function-name", funcion["nombre"])
                 aws("lambda", "update-function-code", "--zip-file", binario,
-                    payload={"FunctionName": funcion["nombre"], "RevisionId": actual["RevisionId"]})
+                    payload={"FunctionName": funcion["nombre"], "RevisionId": estado["funcion"]["RevisionId"]})
                 aws("lambda", "wait", "function-updated-v2", "--function-name", funcion["nombre"])
     mapping = {"BatchSize": 10, "MaximumBatchingWindowInSeconds": 0, "FunctionResponseTypes": ["ReportBatchItemFailures"]}
     if not estado["mappings"]:
@@ -176,7 +206,11 @@ def aplicar(config, estado):
     else:
         if funcion["activar_consumidor"]:
             mapping["Enabled"] = True
-        aws("lambda", "update-event-source-mapping", payload={**mapping, "UUID": estado["mappings"][0]["UUID"]})
+        previo = estado["mappings"][0]
+        cambios = {k: v for k, v in mapping.items() if (
+            (previo.get("State") != "Enabled") if k == "Enabled" else previo.get(k) != v)}
+        if cambios:
+            aws("lambda", "update-event-source-mapping", payload={**cambios, "UUID": previo["UUID"]})
     if config["gateway"]["configurar"]:
         for iid, destinos in estado["integraciones"].items():
             if destinos["actual"] != destinos["deseada"]:
@@ -187,18 +221,30 @@ def aplicar(config, estado):
 
 
 def ejecutar(args):
-    contexto_autorizado(os.environ)
+    if args.modo != "validar":
+        contexto_autorizado(os.environ)
     if args.modo == "aplicar" and args.confirmacion != CONFIRMACION:
         raise ValueError("Se requiere autorizacion literal CONFIGURAR_CLOUD_MINDSET")
-    config = validar_config(json.loads(os.environ["MINDSET_CLOUD_CONFIG"]))
+    config = validar_config(json.loads(args.config.read_text(encoding="utf-8-sig") if getattr(args, "config", None)
+                                      else os.environ["MINDSET_CLOUD_CONFIG"]))
+    if args.modo == "validar":
+        print("CONFIG_VALIDADA_LOCALMENTE: no se consulto AWS")
+        return
+    huella = hashlib.sha256(json.dumps(config, sort_keys=True).encode("utf-8")).hexdigest()
+    if os.environ.get("PLAN_CONFIG_SHA256", huella) != huella:
+        raise ValueError("El manifiesto cambio entre plan y aplicacion; revisar ambos environments")
     estado = plan(config)
+    if args.modo == "plan" and os.environ.get("GITHUB_OUTPUT"):
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as salida:
+            salida.write("config_sha256=" + huella + "\n")
     if args.modo == "aplicar":
         aplicar(config, estado)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--modo", choices=("plan", "aplicar"), default="plan")
+    parser.add_argument("--modo", choices=("validar", "plan", "aplicar"), default="plan")
+    parser.add_argument("--config", type=Path)
     parser.add_argument("--confirmacion", default="")
     try:
         ejecutar(parser.parse_args())

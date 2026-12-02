@@ -107,6 +107,13 @@ def aprovisionar(args):
     contexto_autorizado(os.environ)
     if args.modo == "aplicar" and args.confirmacion != "APROVISIONAR_WORKER_MINDSET":
         raise ValueError("La creacion requiere la confirmacion explicita de aprovisionamiento")
+    if os.environ.get("WORKER_EXISTENTE_ID"):
+        nodo_id = requerido("WORKER_EXISTENTE_ID", r"i-[0-9a-f]{8,17}")
+        nodo = aws("ec2", "describe-instances", "--instance-ids", nodo_id)["Reservations"][0]["Instances"][0]
+        if nodo["State"]["Name"] != "running":
+            raise ValueError("El worker manual existente debe estar en ejecucion")
+        print("WORKER_MANUAL_VALIDADO: no se aprovisiono infraestructura ni se modifico el nodo.")
+        return
     solicitud = solicitud_worker()
     identificador = os.environ["WORKER_PROVISION_ID"]
     reservas = aws("ec2", "describe-instances", "--filters",
