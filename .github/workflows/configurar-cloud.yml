@@ -3,7 +3,6 @@ name: MindSet - configurar servicios cloud existentes
 on:
   push:
     branches: [features/ci-cd]
-    paths-ignore: ['**/*.md']
   workflow_dispatch:
     inputs:
       modo:
