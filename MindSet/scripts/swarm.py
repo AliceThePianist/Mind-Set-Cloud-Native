@@ -151,7 +151,7 @@ def desplegar(args):
     if not args.respaldo or not fuera_del_repo(args.respaldo).is_file() or args.respaldo.stat().st_size == 0:
         raise ValueError("Indicar --respaldo con un respaldo previo no vacio, fuera del repositorio")
     entorno = comprobar(args)
-    activos = ejecutar(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=mindset"]).split()
+    activos = ejecutar(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=mindset", "--filter", "is-task=false"]).split()
     if activos:
         raise ValueError("Detener primero el Compose de MindSet durante la ventana de cambio")
     montajes = ejecutar(["docker", "ps", "-q", "--filter", "volume=" + args.volumen]).split()

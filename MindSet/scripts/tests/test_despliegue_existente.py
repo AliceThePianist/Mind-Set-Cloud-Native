@@ -102,20 +102,29 @@ class PreservacionSwarmTest(unittest.TestCase):
 
 
 class DespliegueSimuladoTest(unittest.TestCase):
-    def simular(self, carpeta, fallo_respaldo=False, fallo_servicio=False):
+    def simular(self, carpeta, fallo_respaldo=False, fallo_servicio=False,
+                etiquetas_compose=False, compose_independiente=False):
         datos = stack()
+        if etiquetas_compose:
+            for dato in datos:
+                dato['Spec']['TaskTemplate']['ContainerSpec']['Labels'] = {'com.docker.compose.project': 'mindset'}
         estado = {s['Spec']['Name']: s for s in datos}
         cambios = []
         def docker(*args):
             if args[0] == 'info': return '{"ControlAvailable": true}'
-            if args[0] == 'ps': return '' if 'label=com.docker.compose.project=mindset' in args else 'pg-container'
+            if args[0] == 'ps':
+                if 'label=com.docker.compose.project=mindset' in args:
+                    encontrados = list(estado) if etiquetas_compose and 'is-task=false' not in args else []
+                    if compose_independiente: encontrados.append('compose-postgres-independiente')
+                    return '\n'.join(encontrados)
+                return 'pg-container'
             if args[:2] == ('service', 'update'):
                 nombre = args[-1]
                 self.assertNotEqual('mindset_postgres', nombre)
                 cambios.append(nombre)
                 spec = estado[nombre]['Spec']
                 spec['TaskTemplate']['ContainerSpec']['Image'] = args[args.index('--image')+1]
-                spec['TaskTemplate']['ContainerSpec']['Labels'] = {'org.opencontainers.image.revision': SHA}
+                spec['TaskTemplate']['ContainerSpec'].setdefault('Labels', {}).update({'org.opencontainers.image.revision': SHA})
                 spec['Labels'] = {'mindset.commit': SHA}
             return ''
         def inspect(*args):
@@ -131,15 +140,41 @@ class DespliegueSimuladoTest(unittest.TestCase):
         salida = io.StringIO()
         with patch.object(cd,'docker',side_effect=docker), patch.object(cd,'inspeccionar',side_effect=inspect), \
                 patch.object(cd,'verificar_cluster'), patch.object(cd,'salud'), \
-                patch.object(cd.subprocess,'run',side_effect=respaldo), \
+                patch.object(cd.subprocess,'run',side_effect=respaldo) as ejecutar_respaldo, \
                 patch.object(cd,'esperar_servicio',side_effect=RuntimeError('rollback simulado') if fallo_servicio else None), \
                 patch('sys.stdout',salida):
             args = argparse.Namespace(manifest=manifest, respaldo_dir=ruta/'privado', ejecucion='12-1')
-            if fallo_respaldo or fallo_servicio:
+            if compose_independiente:
+                with self.assertRaisesRegex(ValueError, 'Compose activo'): cd.desplegar(args)
+                ejecutar_respaldo.assert_not_called()
+                self.assertNotIn('DESPLIEGUE_VERIFICADO', salida.getvalue())
+            elif fallo_respaldo or fallo_servicio:
                 with self.assertRaises(RuntimeError): cd.desplegar(args)
                 self.assertNotIn('DESPLIEGUE_VERIFICADO', salida.getvalue())
             else: cd.desplegar(args)
         return estado, cambios, ruta/'privado'
+
+    def test_tareas_swarm_con_etiquetas_compose_permiten_actualizar_y_respaldar(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            estado, cambios, privado = self.simular(carpeta, etiquetas_compose=True)
+            self.assertEqual(4, len(cambios))
+            self.assertEqual(2, estado['mindset_ms-diario']['Spec']['Mode']['Replicated']['Replicas'])
+            self.assertEqual('imagen-anterior', cd.imagen_de(estado['mindset_postgres']))
+            self.assertTrue(all(s['Spec']['TaskTemplate']['ContainerSpec']['Labels']['com.docker.compose.project'] == 'mindset'
+                                for s in estado.values()))
+            self.assertEqual(1, len(list(privado.glob('*.sql'))))
+
+    def test_compose_independiente_bloquea_antes_de_respaldar_o_actualizar(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            _, cambios, privado = self.simular(carpeta, compose_independiente=True)
+            self.assertEqual([], cambios)
+            self.assertFalse(privado.exists())
+
+    def test_compose_independiente_tambien_bloquea_junto_a_tareas_swarm(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            _, cambios, privado = self.simular(carpeta, etiquetas_compose=True, compose_independiente=True)
+            self.assertEqual([], cambios)
+            self.assertFalse(privado.exists())
 
     def test_despliegue_conserva_dos_replicas_postgres_entorno_y_respaldo(self):
         with tempfile.TemporaryDirectory() as carpeta:

@@ -168,7 +168,7 @@ def desplegar(args):
         "mindset_" + s for s in (*SERVICIOS, "postgres")]))
     verificar_persistencia(servicios["mindset_postgres"])
     verificar_cluster()
-    if docker("ps", "-q", "--filter", "label=com.docker.compose.project=mindset").strip():
+    if docker("ps", "-q", "--filter", "label=com.docker.compose.project=mindset", "--filter", "is-task=false").strip():
         raise ValueError("Compose activo: realizar primero la transicion manual a Swarm")
     pg_id = docker("ps", "-q", "--filter", "label=com.docker.swarm.service.name=mindset_postgres").split()
     if len(pg_id) != 1:

@@ -99,6 +99,37 @@ class OperacionesSwarmTest(unittest.TestCase):
                 swarm.desplegar(argparse.Namespace(respaldo=respaldo, volumen="volumen-prueba"))
             self.assertEqual(2, ejecutar.call_count)
 
+    def test_tareas_swarm_con_etiquetas_compose_no_ocultan_un_compose_independiente(self):
+        for independiente in (False, True):
+            with self.subTest(compose_independiente=independiente), tempfile.TemporaryDirectory() as carpeta:
+                respaldo = Path(carpeta) / 'respaldo.sql'
+                respaldo.write_text('respaldo ficticio', encoding='utf-8')
+                postgres = {'Config': {'Labels': {'com.docker.compose.project': 'mindset',
+                    'com.docker.swarm.service.name': 'mindset_postgres'}},
+                    'Mounts': [{'Name': 'volumen-prueba', 'RW': True}]}
+                def ejecutar(comando, entorno=None):
+                    if comando[:2] == ['docker', 'ps']:
+                        if 'label=com.docker.compose.project=mindset' in comando:
+                            encontrados = [] if 'is-task=false' in comando else ['swarm-pg', 'swarm-diario']
+                            if independiente: encontrados.append('compose-pg-independiente')
+                            return '\n'.join(encontrados)
+                        return 'swarm-pg'
+                    return ''
+                with patch.object(swarm, 'comprobar', return_value={}), \
+                        patch.object(swarm, 'ejecutar', side_effect=ejecutar) as comandos, \
+                        patch.object(swarm, 'docker_json', return_value=[postgres]) as inspeccionar, \
+                        patch('builtins.print'):
+                    args = argparse.Namespace(respaldo=respaldo, volumen='volumen-prueba')
+                    if independiente:
+                        with self.assertRaisesRegex(ValueError, 'Detener primero el Compose'):
+                            swarm.desplegar(args)
+                        inspeccionar.assert_not_called()
+                    else:
+                        swarm.desplegar(args)
+                        inspeccionar.assert_called_once_with('inspect', 'swarm-pg')
+                    despliegues = [c for c in comandos.call_args_list if c.args[0][:3] == ['docker', 'stack', 'deploy']]
+                    self.assertEqual(0 if independiente else 1, len(despliegues))
+
 
 class ArchivoStackTest(unittest.TestCase):
     @classmethod
