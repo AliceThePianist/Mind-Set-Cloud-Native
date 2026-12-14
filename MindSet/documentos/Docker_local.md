@@ -1,6 +1,6 @@
 # MindSet — Docker Compose local
 
-Esta guía describe la ejecución local de los cuatro microservicios Java 21 y PostgreSQL 17. Conserva Spring Boot 4.1.1, los contratos REST y las reglas de negocio. La rama posterior `features/sqs-lambda` incorpora publicación SQS opcional: ver [SQS, Lambda y CloudWatch](SQS_Lambda_CloudWatch.md). Con `SQS_HABILITADO=false` se mantiene el funcionamiento local sin AWS.
+Esta guía describe la ejecución local de los cuatro microservicios Java 21 y PostgreSQL 17. Conserva Spring Boot 4.1.1, los contratos REST y las reglas de negocio. La publicación SQS es opcional: ver [SQS, Lambda y CloudWatch](SQS_Lambda_CloudWatch.md). Con `SQS_HABILITADO=false` se mantiene el funcionamiento local sin AWS. La topología desplegada en dos EC2 se documenta separadamente en el [estado final del EFT](Estado_final_EFT.md).
 
 ## Preparación
 
@@ -35,7 +35,7 @@ Las cuatro aplicaciones reciben el mismo JWT_SECRET. Usuarios, Profesionales y C
 | Citas | http://localhost:8084 | `postgres:5432/solicitudes_cita_db` |
 | PostgreSQL | `127.0.0.1:5433` por defecto | `postgres:5432` |
 
-El puerto PostgreSQL del equipo se ajusta con POSTGRES_HOST_PORT; el default 5433 evita interferir con instalaciones nativas en 5432. No cambia el puerto interno ni las bases. Todos los puertos publicados se enlazan a 127.0.0.1 para desarrollo; la exposición desde EC2 hacia API Gateway se diseñará posteriormente.
+El puerto PostgreSQL del equipo se ajusta con POSTGRES_HOST_PORT; el default 5433 evita interferir con instalaciones nativas en 5432. No cambia el puerto interno ni las bases. Todos los puertos publicados por Compose se enlazan a 127.0.0.1 para desarrollo. En AWS se utiliza el recorrido API Gateway → Nginx → Swarm descrito en el estado final; esta configuración local no sustituye sus reglas de acceso.
 
 Compose sobrescribe la configuración nativa mediante SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME y SPRING_DATASOURCE_PASSWORD. Profesionales utiliza `http://ms-usuarios:8081`; Citas, `http://ms-profesionales:8083`. Estos valores se establecen aunque `.env` conserve URLs localhost para desarrollo nativo. La red bridge backend resuelve los nombres de los servicios.
 

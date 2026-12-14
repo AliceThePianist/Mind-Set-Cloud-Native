@@ -1,73 +1,78 @@
 # MindSet Cloud Native
 
-Proyecto semestral desarrollado para la asignatura **Java: Diseño y Construcción de Soluciones Nativas en Nube (JVY0101)**.
+Proyecto de **Java: Diseño y Construcción de Soluciones Nativas en Nube (JVY0101)**. MindSet permite a estudiantes registrar su estado emocional y solicitar atención profesional. Incluye cuentas, perfiles profesionales, disponibilidad y solicitudes de cita; no realiza diagnósticos médicos.
 
-## Descripción
+La versión funcional desplegada y evaluada es el commit [`94313b5`](https://github.com/AliceThePianist/Mind-Set-Cloud-Native/commit/94313b5198b74ddff6addfb92c3692bc2cbcc2b1). El [estado final del EFT](MindSet/documentos/Estado_final_EFT.md) reúne la topología, las verificaciones y las limitaciones de esa implementación.
 
-MindSet es una plataforma pensada para estudiantes que necesitan registrar su estado emocional y solicitar una cita con un profesional. Los profesionales pueden administrar su disponibilidad y revisar las citas que les han sido asignadas.
+## Funcionalidades y microservicios
 
-Esta versión corresponde a una adaptación simplificada de una idea trabajada anteriormente. El alcance se redujo para que el proyecto pueda ser desarrollado de forma individual durante el semestre.
+- Registro, inicio de sesión y cuentas con roles ESTUDIANTE, PROFESIONAL y ADMINISTRADOR.
+- Diario emocional con CRUD de registros propios, un registro por día, historial y resumen de los últimos siete días.
+- Alta de profesionales por administrador, perfiles públicos activos y gestión de horarios.
+- Solicitudes de cita, consulta de estado e historial. Java incluye reserva atómica e idempotente y procesamiento de estados; su ejecución automática desde Lambda está pendiente.
+- Publicación de eventos al crear solicitudes; consumo y registro de identificadores en Lambda/CloudWatch.
 
-## Funcionalidades principales
+| Microservicio | Puerto interno | Responsabilidad | Base lógica |
+| --- | ---: | --- | --- |
+| `ms-usuarios` | 8081 | Cuentas, credenciales BCrypt, roles y JWT. | `usuarios_db` |
+| `ms-diario` | 8082 | Registros emocionales propios, historial y resumen semanal. | `diario_emocional_db` |
+| `ms-profesionales` | 8083 | Perfiles, disponibilidad y reservas de horarios. | `profesionales_db` |
+| `ms-citas` | 8084 | Solicitudes, estados, historial y productor SQS. | `solicitudes_cita_db` |
 
-- Registro e inicio de sesión de usuarios.
-- Administración de roles de estudiante, profesional y administrador.
-- Registro diario de un estado emocional y un comentario opcional.
-- Consulta del historial emocional y del promedio de los últimos siete días.
-- Registro de profesionales por parte del administrador.
-- Administración de la disponibilidad de cada profesional.
-- Solicitud y asignación de citas.
-- Consulta del estado y del historial de las solicitudes.
-- Envío de una confirmación cuando la solicitud es procesada.
+Las cuatro bases son independientes a nivel lógico y residen en **un servidor PostgreSQL 17**. Cada servicio accede únicamente a sus datos. Se utilizan Java 21, Spring Boot 4.1.1, Maven Wrapper, Spring Security/JWT, Spring Data JPA y arquitectura por capas; Lambda está escrita en Python.
 
-La plataforma no realiza diagnósticos médicos ni utiliza inteligencia artificial para interpretar el estado emocional del estudiante.
+## Arquitectura implementada
 
-## Microservicios
+![Arquitectura final de MindSet para el EFT](MindSet/anexos/arquitectura-mindset-eft.png)
 
-El sistema se divide en cuatro microservicios:
+[Diagrama editable Draw.io](MindSet/anexos/arquitectura-mindset-eft.drawio).
 
-1. **Autenticación y Usuarios:** administra cuentas, credenciales, roles y autenticación mediante JWT.
-2. **Diario Emocional:** registra los estados emocionales, comentarios, historial y promedio semanal.
-3. **Profesionales y Disponibilidad:** administra los perfiles profesionales, horarios y reserva de horas disponibles.
-4. **Solicitudes de Cita:** registra las solicitudes, controla sus estados y conserva su historial.
+El acceso público sigue `Postman → API Gateway HTTP API → Nginx → microservicios`. AWS utiliza dos instancias EC2 Amazon Linux 2023, un Manager y un Worker Docker Swarm. Hay **cinco servicios y seis réplicas**: Usuarios, Profesionales, Citas y PostgreSQL con una cada uno; Diario con dos, distribuidas entre ambos nodos. La red interna es overlay y PostgreSQL conserva el volumen `mindset_postgres_data` en el Manager.
 
-Cada microservicio administra sus propios datos y no accede directamente a la base de datos de otro servicio.
+API Gateway incorpora `X-MindSet-Gateway` mediante overwrite en sus nueve integraciones. Nginx valida el valor compartido antes de redirigir al backend. Esta protección del origen complementa JWT, roles y propietario: **no equivale a una integración privada VPC Link ni a TLS de extremo a extremo**. El tramo Gateway–Nginx utiliza HTTP. El valor de la cabecera no se publica.
 
-## Arquitectura propuesta
+**REST interno:** Profesionales consulta Usuarios para validar la vigencia de una cuenta profesional. Citas dispone del cliente de reserva de Profesionales y de un procesador Java optativo, protegido por contrato interno; crear una solicitud pública no ejecuta ese procesador.
 
-La aplicación utiliza un API Gateway como punto de entrada. Las operaciones normales se comunican mediante REST/HTTPS y la asignación de citas se procesa de forma asíncrona mediante Amazon SQS y AWS Lambda.
+**Mensajería:** tras confirmar la transacción de una solicitud `PENDIENTE`, Citas envía `SolicitudCitaCreada` a SQS. Lambda consume, valida y registra identificadores en CloudWatch Logs; los fallos repetidos pueden derivarse a la DLQ. Consumir el mensaje no reserva un horario ni confirma la cita.
 
-La arquitectura también considera:
+El [diagrama inicial EP1](MindSet/anexos/arquitectura-mindset.png) y su [editable](MindSet/anexos/arquitectura-mindset.drawio) se conservan como evidencia histórica. Su propuesta con ECS/Fargate, RDS, Cloud Map, SES, Secrets Manager y Circuit Breaker no representa componentes implementados.
 
-- Amazon ECS y AWS Fargate para ejecutar los microservicios.
-- Amazon RDS PostgreSQL para la persistencia de datos.
-- AWS Cloud Map para el registro y descubrimiento de servicios.
-- Circuit Breaker para evitar fallos en cascada.
-- Amazon SES para enviar confirmaciones.
-- Amazon CloudWatch para registros, métricas y alertas.
-- JWT, RBAC, IAM, TLS, BCrypt y Secrets Manager para seguridad.
+## Ejecución local
 
-El diagrama editable y su imagen exportada se encuentran en la carpeta `MindSet/anexos`.
+Desde `MindSet/`, con Docker en modo Linux y PowerShell 7, preparar la configuración según la [guía Docker Compose](MindSet/documentos/Docker_local.md). Si existe `.env`, conservar su contraseña PostgreSQL y sus claves; para un entorno nuevo, partir de `.env.example` y completar los valores localmente.
 
-![Diagrama de arquitectura de MindSet](MindSet/anexos/arquitectura-mindset.png)
+```powershell
+.\scripts\preparar-entorno-docker.ps1
+docker compose config --quiet
+docker compose --parallel 2 build
+docker compose up -d --no-build --wait --wait-timeout 240
+docker compose ps
+```
 
-## Estado del proyecto
+Compose ejecuta las cuatro aplicaciones y PostgreSQL en una red bridge: APIs en `127.0.0.1:8081–8084` y PostgreSQL en `127.0.0.1:5433` por defecto. Las cuatro aplicaciones comparten `JWT_SECRET`; Usuarios, Profesionales y Citas comparten `INTERNAL_API_KEY`. Mantener `SQS_HABILITADO=false` para pruebas locales sin AWS. Para detener conservando datos, usar `docker compose stop`; no eliminar el volumen.
 
-Los cuatro microservicios cuentan con implementación REST, persistencia PostgreSQL y protección por roles y propietario. Usuarios permite el alta administrativa de profesionales; Profesionales administra perfiles, horarios y reservas; Citas conserva solicitudes y estados. Diario mantiene el registro personal y el resumen informativo semanal.
+## Swarm y CI/CD
 
-La asignación dispone de un adaptador REST local provisional, desactivado por defecto. `features/sqs-lambda` agrega publicación opcional de un evento al crear una solicitud y una Lambda Python que registra su recepción en CloudWatch. Esa recepción conserva `PENDIENTE`: no implementa la asignación asíncrona ni notificaciones. La comprobación contra recursos AWS se realiza manualmente según la guía de la fase.
+[`swarm.yaml`](MindSet/swarm.yaml) define el despliegue distribuido; la [guía Docker Swarm](MindSet/documentos/Docker_Swarm.md) documenta nodos, red, volumen y escalamiento. El estado final de AWS conserva dos réplicas de Diario, aunque el valor predeterminado de la plantilla sea uno.
 
-Consulta la [guía de desarrollo local y contratos](MindSet/documentos/Desarrollo_local.md) para configurar los servicios, conocer los endpoints, las garantías de concurrencia y las verificaciones realizadas. La rama acumulativa de este desarrollo es `features/citas`; no se ha integrado en `main`.
+GitHub Actions compila y prueba Java/Python, construye cuatro imágenes versionadas en GHCR y permite desplegarlas por digest en un Swarm existente con autorización. La ejecución [`47406450442`](https://github.com/AliceThePianist/Mind-Set-Cloud-Native/actions/runs/47406450442) terminó con **once trabajos aprobados, incluido el despliegue real** del commit funcional. La ejecución de configuración cloud [`47235869341`](https://github.com/AliceThePianist/Mind-Set-Cloud-Native/actions/runs/47235869341) se conserva como evidencia separada. Los workflows limitan las operaciones cloud a `features/ci-cd` y requieren sus condiciones de autorización; publicar imágenes y desplegar son etapas distintas.
 
-La rama `features/docker` incorpora la ejecución local de los cuatro servicios y PostgreSQL 17 mediante Docker Compose. La [guía de Docker local](MindSet/documentos/Docker_local.md) explica las claves compartidas, salud, persistencia y comprobaciones desde Postman. PostgreSQL se publica por defecto en `127.0.0.1:5433` y las APIs en 8081–8084, sin exposición pública. Se conserva el volumen `mindset_postgres_data`.
+## Verificaciones y límites
 
-La arquitectura propuesta con ECS/Fargate y RDS corresponde al diseño inicial. El objetivo actual de EP3 utiliza EC2 y las integraciones acordadas. El usuario confirmó el despliegue funcional de los cuatro servicios y PostgreSQL en EC2; esa instancia se administra manualmente. La [guía de SQS, Lambda y CloudWatch](MindSet/documentos/SQS_Lambda_CloudWatch.md) documenta contrato, permisos, variables, configuración desde consola y límites de entrega del productor. `features/swarm` incorpora un stack separado, distribución manual de imágenes y una [guía manager/worker con escalamiento de Diario](MindSet/documentos/Docker_Swarm.md), conservando el volumen PostgreSQL del manager. Su activación en AWS sigue pendiente.
+Se conservan resultados de **58 pruebas Java aprobadas**: Usuarios 9, Diario 3, Profesionales 17 y Citas 29. Incluyen contextos Spring; la comprobación local posterior del 11 de diciembre de 2026 utilizó PostgreSQL aislado. El cierre documental no repitió esas pruebas.
 
-`features/ci-cd` agrega [GitHub Actions para pruebas, imágenes y despliegue aprobado](MindSet/documentos/GitHub_Actions_CI_CD.md). Compila los cuatro servicios con Java 21, prueba Python, publica imágenes versionadas en GHCR y prepara actualización por digest de un Swarm existente. Incluye un workflow opcional para aprovisionar un worker EC2 y otro para [configurar servicios cloud según IE5](MindSet/documentos/Aprovisionamiento_cloud_IE5.md), reutilizando SQS, DLQ, Lambda y HTTP API. Las operaciones AWS están desactivadas por defecto y requieren configuración y aprobación; publicar imágenes no acredita un despliegue. No se usa un runner self-hosted en este repositorio público. Los [resultados de la fase CI/CD](MindSet/documentos/Informe_fase_CI_CD.md) distinguen las verificaciones reales de las pendientes.
+Las [pruebas de carga de Diario](MindSet/anexos/pruebas-carga/README.md) registran 1.200 peticiones medidas y cero errores mediante API Gateway, con concurrencias 5 y 20. Las muestras con una y dos réplicas se tomaron con varias horas de diferencia y **no mostraron mejora de rendimiento** al aumentar las réplicas. No constituyen una prueba de 50 usuarios concurrentes.
 
-La [revisión técnica del backend](MindSet/documentos/Cierre_backend.md) detalla RF-01 a RF-19, reglas de negocio y 38 pruebas unitarias aprobadas. El [procedimiento de administrador de desarrollo](MindSet/documentos/Administrador_desarrollo.md) permite preparar una cuenta elegida por el operador, con simulación por defecto y sin credenciales fijas. Profesionales verifica la vigencia de las cuentas mediante un contrato interno de Usuarios; configurar `INTERNAL_API_KEY` en Usuarios, Profesionales y Citas antes de usar ese flujo.
+Permanecen pendientes la asignación automática completa desde Lambda y las notificaciones por correo. No hay outbox para recuperar automáticamente publicaciones fallidas, ni alta disponibilidad de PostgreSQL o del Manager. La comprobación externa completa de los puertos del origen también sigue pendiente. El [estado final](MindSet/documentos/Estado_final_EFT.md) distingue estos límites de los controles 200/401/403 ya comprobados.
+
+## Guías técnicas
+
+- [Contratos REST y desarrollo local](MindSet/documentos/Desarrollo_local.md) y [administrador de desarrollo](MindSet/documentos/Administrador_desarrollo.md).
+- [Docker Compose](MindSet/documentos/Docker_local.md) y [Docker Swarm](MindSet/documentos/Docker_Swarm.md).
+- [SQS, Lambda y CloudWatch](MindSet/documentos/SQS_Lambda_CloudWatch.md).
+- [GitHub Actions y despliegue](MindSet/documentos/GitHub_Actions_CI_CD.md) y [configuración cloud](MindSet/documentos/Aprovisionamiento_cloud_IE5.md).
+- Informes históricos: [backend](MindSet/documentos/Cierre_backend.md), [SQS/Lambda](MindSet/documentos/Informe_fase_SQS_Lambda.md), [Swarm](MindSet/documentos/Informe_fase_Swarm.md) y [CI/CD](MindSet/documentos/Informe_fase_CI_CD.md). Describen lo verificado al cerrar cada fase; el estado vigente se reúne en el documento EFT.
 
 ## Autor
 
-**Alexis Carrasco Salgado**  
-Usuario de GitHub: **AliceThePianist**
+**Alexis Carrasco Salgado** · GitHub: [AliceThePianist](https://github.com/AliceThePianist).

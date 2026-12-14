@@ -1,12 +1,12 @@
 # GitHub Actions: compilación, publicación y despliegue de MindSet
 
-Rama autorizada: `features/ci-cd`, creada desde `features/swarm` (`13ed6c1`). No requiere fusionar con `main`. La operación real sobre AWS permanece desactivada hasta que el operador configure y autorice las etapas siguientes.
+Los workflows autorizan operaciones cloud únicamente desde `features/ci-cd`, con sus condiciones de actor, activación y entorno protegido. La ejecución [47406450442](https://github.com/AliceThePianist/Mind-Set-Cloud-Native/actions/runs/47406450442) desplegó el commit `94313b5` en Swarm EC2 y terminó con once trabajos aprobados. El [estado final del EFT](Estado_final_EFT.md) distingue ese despliegue de las pruebas locales y de la preparación inicial descrita en los informes históricos. Esta guía no habilita por sí sola nuevas operaciones.
 
 ## 1. Qué hace cada etapa
 
 | Etapa | Ejecución | Evidencia |
 | --- | --- | --- |
-| Compilar y probar | Push de código a `features/ci-cd`; pull requests con runners temporales sin secretos de AWS. | Cuatro `mvn verify`, XML JUnit y pruebas Python. |
+| Compilar y probar | Push a `features/ci-cd`, incluido Markdown; pull requests con runners temporales sin secretos de AWS. | Cuatro `mvn verify`, XML JUnit y pruebas Python. |
 | Publicar | Solo repositorio, rama y actor autorizados, después de aprobar todas las pruebas. | Cuatro imágenes GHCR, etiquetas `sha-COMMIT` y artefacto `release-COMMIT`. |
 | Desplegar | Bandera habilitada, entorno protegido y aprobación del operador. Requiere Swarm ya operativo. | Digests realmente ejecutados, revisión del commit, salud y `DESPLIEGUE_VERIFICADO`. |
 | Aprovisionar | Workflow separado, bandera, confirmación literal y aprobación. | Una instancia worker nueva creada mediante `RunInstances`, identificador y comprobaciones EC2. |
@@ -26,9 +26,9 @@ Se utiliza GitHub Actions, Maven, los Dockerfiles existentes, GHCR, SSH, Python 
 5. Generación de `release.json` con el commit completo y cuatro referencias `@sha256:...`. El despliegue usa esos digests, no `latest` ni una etiqueta mutable.
 6. Despliegue condicionado según la sección 5.
 
-Los cambios exclusivamente Markdown no disparan los workflows por push. Los pull requests ejecutan pruebas en runners hospedados por GitHub y no publican ni acceden a AWS. No se utilizan `pull_request_target` ni artefactos recibidos desde otro workflow no confiable.
+No hay filtros `paths-ignore` en CI ni en configuración cloud: un push exclusivamente Markdown a `features/ci-cd` puede iniciar los workflows. Los jobs cloud exigen además sus condiciones explícitas. Los push a `features/cierre-eft`, `develop` o `main` no coinciden con sus filtros de rama. Los pull requests ejecutan pruebas en runners hospedados por GitHub y no publican ni acceden a AWS. No se utilizan `pull_request_target` ni artefactos recibidos desde otro workflow no confiable.
 
-El workflow separado `aprovisionar.yml` tiene un plan de lectura y una creación aprobada. En esta rama los disparadores por push permiten utilizarlo sin fusionar los archivos a la rama predeterminada. GitHub exige que un workflow con `workflow_dispatch` esté registrado en la rama predeterminada para ofrecer normalmente su botón de ejecución manual; si todavía no aparece, no se debe hacer un merge solo para habilitarlo. Utilizar el mecanismo por push, con los controles siguientes, cuando exista autorización.
+El workflow separado `aprovisionar.yml` tiene un plan de lectura y una creación aprobada. Su único evento es `workflow_dispatch`: no se activa por push. La ejecución manual también exige la rama `features/ci-cd`, el actor autorizado, la bandera y los entornos protegidos. Que el archivo esté disponible desde `main` no autoriza ejecutarlo sobre esa rama.
 
 ## 3. Seguridad del repositorio público y configuración de GitHub
 
@@ -52,10 +52,8 @@ En **Settings > Secrets and variables > Actions > Variables**, las banderas son 
 | --- | --- | --- |
 | `MINDSET_CD_HABILITADO` | Ausente o `false`. | `true` para permitir que una ejecución solicite aprobación de despliegue. |
 | `MINDSET_APROVISIONAMIENTO_HABILITADO` | Ausente o `false`. | `true` para ejecutar el plan de infraestructura. |
-| `MINDSET_APROVISIONAMIENTO_MODO` | Ausente o `plan`. | `aplicar` únicamente al autorizar la creación por push. |
-| `MINDSET_APROVISIONAMIENTO_CONFIRMACION` | Ausente. | `APROVISIONAR_WORKER_MINDSET` únicamente para esa creación. |
 
-Mantener aprovisionamiento deshabilitado durante los despliegues normales. Después de una creación, volver a deshabilitarlo y borrar la confirmación. Habilitar una bandera no sustituye la aprobación del entorno.
+El modo y la confirmación del aprovisionamiento son inputs del disparo manual, no variables que lo activen por push. Mantener aprovisionamiento deshabilitado durante los despliegues normales y volver a deshabilitarlo después de una creación. Habilitar una bandera no sustituye la aprobación del entorno. Los valores de la tabla son la preparación inicial; este documento no revela ni verifica los valores privados actualmente configurados.
 
 ## 4. Credenciales AWS y paquetes Docker
 
@@ -84,11 +82,11 @@ docker pull ghcr.io/alicethepianist/mindset-ms-diario@sha256:DIGEST_REAL_DEL_REL
 
 Si se mantienen privados, este despliegue todavía no está preparado: requeriría diseñar la autenticación del registro en ambos nodos antes de habilitarlo.
 
-## 5. Preparar el despliegue EC2, sin ejecutarlo todavía
+## 5. Condiciones para desplegar en EC2
 
 Prerrequisitos:
 
-1. Completar SQS/Lambda y la transición manual Compose a Swarm según las guías anteriores. Deben existir `mindset_postgres` y los cuatro servicios `mindset_ms-*`, activos, con PostgreSQL único en el manager. El pipeline rechaza un manager sin Swarm o con Compose MindSet todavía activo.
+1. Completar SQS/Lambda y la transición manual Compose a Swarm según las guías anteriores. Deben existir `mindset_postgres` y los cuatro servicios `mindset_ms-*`, activos, con PostgreSQL único en el manager. El pipeline rechaza contenedores Compose MindSet independientes; las tareas Swarm con etiquetas Compose heredadas se distinguen mediante `is-task=false` y no bloquean el despliegue.
 2. Mantener `mindset_postgres_data`, etiqueta del manager, red overlay y reglas de cluster de [Docker_Swarm.md](Docker_Swarm.md). Nginx debe conservar sus destinos 8081–8084 y su filtro de operaciones públicas. No abrir esos puertos ni PostgreSQL a Internet.
 3. Python 3.9 o superior, Docker, `flock` y SSH en el manager; `ec2-user` debe poder operar Docker. Comprobar los cuatro `/actuator/health`, el acceso saliente a GHCR en ambos nodos y el espacio para imágenes y respaldos.
 4. Preparar acceso SSH por una clave elegida por el operador y verificar la clave pública del servidor desde una sesión administrativa confiable. No usar `StrictHostKeyChecking=no` ni aceptar automáticamente una clave obtenida sin verificar.
@@ -108,7 +106,7 @@ Obtener la clave pública dentro de una sesión confiable del servidor, por ejem
 Después de autorización para desplegar:
 
 1. Configurar las protecciones, variables y secretos anteriores. Mantener la bandera de aprovisionamiento desactivada.
-2. Habilitar `MINDSET_CD_HABILITADO=true` y ejecutar un push de código autorizado a `features/ci-cd` (o el disparador manual cuando esté disponible).
+2. Con `MINDSET_CD_HABILITADO=true`, solicitar una ejecución que cumpla la activación explícita definida en `ci.yml`, ya sea por push autorizado o por el input manual de despliegue. Un push ordinario no basta para desplegar.
 3. Revisar pruebas, commit y `release.json`. Aprobar únicamente el trabajo esperado en el entorno `mindset-ec2`.
 4. El runner consulta AWS para comprobar host/instancia/grupo y abre **solo TCP 22 para su IPv4 /32**. Guarda el identificador de esa regla. El paso `always()` revoca únicamente ese identificador al terminar.
 5. SSH con verificación estricta transfiere código y manifiesto públicos a `/home/ec2-user/mindset-releases/COMMIT-RUN-INTENTO`. Un `flock` impide dos actualizaciones simultáneas. La clave privada temporal se elimina del runner al terminar.
@@ -148,7 +146,7 @@ Después, repetir el recorrido funcional acordado mediante Nginx/API Gateway con
 
 ## 7. Aprovisionamiento cloud mediante pipeline
 
-El texto de IE4, IE5 e IE6 de `EP3_JVY0101_Estudiante.pdf`, páginas 2, 3 y 6, fue proporcionado por el usuario durante esta fase. IE5 (10%) contempla provisión y configuración de los servicios cloud del sistema; crear un worker cubre solamente una parte. La [guía específica de IE5](Aprovisionamiento_cloud_IE5.md) agrega una etapa separada para SQS, DLQ, Lambda, CloudWatch y las integraciones existentes de HTTP API, con validación del manager. Su ejecución real y evidencia siguen pendientes: una etapa desactivada o simulada no acredita cumplimiento completo.
+El texto de IE4, IE5 e IE6 de `EP3_JVY0101_Estudiante.pdf`, páginas 2, 3 y 6, fue proporcionado durante la preparación de esta fase. La [guía de configuración cloud](Aprovisionamiento_cloud_IE5.md) documenta una etapa separada para SQS, DLQ, Lambda, CloudWatch y las integraciones existentes de HTTP API. La ejecución [47235869341](https://github.com/AliceThePianist/Mind-Set-Cloud-Native/actions/runs/47235869341) finalizó correctamente. Esta evidencia de configuración no equivale a crear toda la infraestructura ni acredita que el worker existente haya sido creado por pipeline.
 
 El workflow de esta sección crea **un worker EC2 nuevo**, únicamente cuando haga falta y exista autorización. No reemplaza el manager ni crea redes, grupos, bases, API Gateway o colas.
 
@@ -170,13 +168,13 @@ No se selecciona una AMI por un ID fijo de otra región. El script valida origen
 Secuencia autorizada:
 
 1. Preparar revisores, variables, credenciales y grupos existentes. Dejar CD desactivado durante la creación.
-2. Habilitar solamente aprovisionamiento, manteniendo modo `plan`, y ejecutar el workflow por push autorizado. Revisar `PLAN_VALIDADO`; no crea recursos.
-3. Para crear, establecer modo `aplicar` y confirmación `APROVISIONAR_WORKER_MINDSET`, ejecutar el push autorizado y aprobar **mindset-infra-aplicar** después de revisar el plan. Si el disparador manual está disponible, usar sus inputs equivalentes; sus defaults son `plan` y confirmación vacía.
+2. Habilitar solamente aprovisionamiento y solicitar manualmente `aprovisionar.yml` con `modo=plan` desde la rama autorizada. Revisar `PLAN_VALIDADO`; no crea recursos.
+3. Solo si falta el worker y existe autorización, utilizar los inputs manuales `modo=aplicar` y `confirmacion=APROVISIONAR_WORKER_MINDSET`, y aprobar **mindset-infra-aplicar** después de revisar el plan. La creación también requiere `WORKER_EXISTENTE_ID` vacío y `PERMITIR_NUEVO_WORKER=true`. No ejecutar este procedimiento para duplicar el worker del despliegue final.
 4. La solicitud limita la creación a **una instancia**, usa `ClientToken` estable y etiquetas `Project=MindSet`, `Role=swarm-worker`, `ProvisionId=...`. Una instancia ya identificada y en un estado permitido se informa como existente: no se crea ni actualiza; ese caso tampoco acredita una nueva creación. Estados ambiguos o terminados bloquean otro recurso con la misma identificación.
 5. Se crea un disco raíz nuevo cifrado de 20 GiB que se conserva al terminar la instancia y se habilita protección contra terminación. No modifica discos/volúmenes anteriores. `user-data` instala Docker/Python e inicia Docker; no contiene secretos, token Swarm ni lógica de negocio.
 6. El trabajo registra ID real y espera comprobaciones EC2. Si falla después de solicitar la instancia, inspeccionar ese ID antes de reintentar; no hay borrado automático. La idempotencia evita crear otra solo por repetir la ejecución.
 7. Comprobar manualmente `sudo cloud-init status --wait`, `docker version` y unir el nodo con el procedimiento privado de [Docker_Swarm.md](Docker_Swarm.md). Las comprobaciones EC2 no garantizan finalización de `cloud-init` ni que el worker esté `Ready` en Swarm. Conservar como evidencia el run que realmente creó el ID y la instancia etiquetada en AWS.
-8. Deshabilitar la bandera y retirar modo/confirmación de creación. No se ejecutan terminaciones ni eliminaciones desde este pipeline.
+8. Deshabilitar la bandera al terminar. Los inputs de creación corresponden solo a esa ejecución manual. No se ejecutan terminaciones ni eliminaciones desde este pipeline.
 
 ## Referencias oficiales
 

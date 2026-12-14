@@ -1,16 +1,18 @@
 # MindSet — Docker Swarm con manager y worker
 
-Rama `features/swarm`, basada en `features/sqs-lambda` / `9aa7ec4`. Esta guía prepara un despliegue manual; no configura AWS automáticamente ni incorpora CI/CD. `compose.yaml` sigue disponible para desarrollo en un solo equipo; `swarm.yaml` es el archivo separado para `docker stack deploy`.
+Esta guía conserva el procedimiento manual incorporado en `features/swarm`, basado en `features/sqs-lambda` / `9aa7ec4`. El [estado final del EFT](Estado_final_EFT.md) corresponde a dos EC2 operativas y al despliegue posterior por CI/CD. `compose.yaml` sigue disponible para desarrollo en un solo equipo; `swarm.yaml` es el archivo separado para `docker stack deploy`.
 
 ## 1. Distribución y límites
 
-| Servicio | Ubicación | Réplicas iniciales |
+| Servicio | Ubicación | Réplicas finales EFT |
 | --- | --- | ---: |
 | PostgreSQL 17 | Manager con etiqueta `mindset.datos=true` | 1 |
 | Usuarios | Manager | 1 |
 | Profesionales | Manager | 1 |
 | Citas | Manager | 1 |
-| Diario | Manager o worker | 1; demostrar aumento a 2 |
+| Diario | Una en Manager y una en Worker | 2 |
+
+El estado final tiene cinco servicios y seis tareas. La plantilla conserva `DIARIO_REPLICAS` con valor predeterminado 1; el despliegue final utiliza 2. Las [mediciones de carga](../anexos/pruebas-carga/README.md) documentan el cambio temporal 2 → 1 → 2 y sus resultados, sin una mejora observada de rendimiento.
 
 Diario no conserva archivos locales ni sesiones HTTP. Ambas réplicas verifican el mismo JWT y utilizan la misma base PostgreSQL. El índice único de estudiante/fecha conserva la regla de un registro diario incluso entre réplicas. `max_replicas_per_node: 1` exige nodos distintos al escalar a dos; con estos dos nodos no se deben pedir tres réplicas.
 

@@ -2,7 +2,7 @@
 
 Esta fase agrega `ms-citas → SQS estándar → Lambda Python → CloudWatch Logs`. Se conserva Java 21, Spring Boot 4.1.1, PostgreSQL 17 y Compose. La Lambda registra la recepción del evento; no reserva horarios, confirma citas, consulta bases ni envía correos. El POST conserva HTTP 201 y estado `PENDIENTE`.
 
-La rama es `features/sqs-lambda`, creada desde `features/docker` / `3e353c8`. El usuario confirmó el funcionamiento de los cinco contenedores y del recorrido funcional en EC2, además de Nginx; API Gateway se termina manualmente. Esta implementación no modifica esa instancia ni sus reglas de acceso. Swarm y CI/CD quedan para sus fases.
+La implementación se incorporó en `features/sqs-lambda`, desde `features/docker` / `3e353c8`, y se conserva en la versión funcional `94313b5`. El [estado final del EFT](Estado_final_EFT.md) describe su integración con API Gateway, Nginx, Swarm y CI/CD. Los pasos siguientes sirven como procedimiento de configuración y verificación; no se repitieron en el cierre documental.
 
 ## 1. Contrato y publicación
 
@@ -271,7 +271,7 @@ python3 -B -m unittest discover -s MindSet/aws/lambda/citas_eventos -p 'test_*.p
 
 Las pruebas nuevas cubren contrato, publicación después del commit, rollback sin envío, fallo SQS sin cambiar estado, solicitud activa sin un evento adicional, configuración habilitada/deshabilitada, SDK real contra HTTP loopback, mensajes válidos/inválidos, fallos parciales y reentrega sin efectos de negocio. Usan mocks/servidor local, no una cola real.
 
-La compilación no acredita permisos IAM, credenciales dentro de EC2, publicación SQS real, event source mapping, logs CloudWatch ni DLQ real. Esas comprobaciones quedan para el operador siguiendo esta guía. El informe de resultados de esta implementación está en `Informe_fase_SQS_Lambda.md`.
+Las pruebas de esta sección no acreditan permisos IAM, publicación SQS real, event source mapping, logs CloudWatch ni una entrega a DLQ real. El [estado final del EFT](Estado_final_EFT.md) distingue las comprobaciones posteriores de AWS de esas pruebas de preparación. Para repetir una verificación funcional, seguir el procedimiento de esta guía con autorización. El informe histórico de implementación se conserva en `Informe_fase_SQS_Lambda.md`.
 
 ## Referencias oficiales
 

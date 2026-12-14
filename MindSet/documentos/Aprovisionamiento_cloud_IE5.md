@@ -1,6 +1,6 @@
 # IE5: plan y configuración de los servicios cloud
 
-Complementa [GitHub_Actions_CI_CD.md](GitHub_Actions_CI_CD.md). No se ejecutaron estas operaciones en AWS. Los workflows cloud permanecen desactivados.
+Complementa [GitHub_Actions_CI_CD.md](GitHub_Actions_CI_CD.md). La ejecución histórica [47235869341](https://github.com/AliceThePianist/Mind-Set-Cloud-Native/actions/runs/47235869341), del commit `59962ee`, finalizó correctamente. El [estado final del EFT](Estado_final_EFT.md) reúne esta evidencia y el despliegue posterior. Esta guía conserva los requisitos y límites del procedimiento; el cierre documental no repitió operaciones AWS ni cambió las banderas de los workflows.
 
 ## Alcance escrito de la evaluación
 
@@ -26,7 +26,7 @@ El usuario indicó que los tres indicadores suman 25% y recordó la flexibilizac
 | HTTP API Gateway existente | Consulta API, stage, nueve rutas e integraciones; permite actualizar únicamente URIs de integraciones HTTP_PROXY existentes, si se autoriza. | No crea/importa API, rutas, autorizadores, deployments ni stages. Conserva JWT en backend y filtrado Nginx. |
 | IAM, red, Nginx y variables del productor | Prerrequisitos documentados; reutilización de roles/grupos y configuración actual. | No crea IAM, cambia Nginx ni publica `.env`. Activación `SQS_HABILITADO`/URL y permisos del productor siguen revisión manual en EC2. |
 
-Conservar un recurso correctamente configurado es necesario; recrearlo para demostrar aprovisionamiento sería incorrecto. Las consultas por sí solas no prueban que una configuración nueva haya sido aplicada. Estas limitaciones y las dependencias manuales impiden afirmar ahora cobertura completa del nivel máximo de IE5.
+Se conservan los recursos existentes. Las consultas por sí solas no prueban que se haya aplicado una configuración nueva. El pipeline no aprovisiona toda la infraestructura desde cero: la preparación inicial de EC2, PostgreSQL y la unión Swarm conservan pasos manuales.
 
 ## Preparar el manifiesto con valores reales
 
@@ -86,14 +86,14 @@ Permisos de lectura del plan: `sts:GetCallerIdentity`, `ec2:DescribeInstances`, 
 
 Según lo autorizado en el manifiesto, aplicar necesita además `sqs:CreateQueue`, `sqs:TagQueue`, `sqs:SetQueueAttributes`; `lambda:CreateFunction`, `lambda:UpdateFunctionConfiguration`, `lambda:UpdateFunctionCode`, `lambda:CreateEventSourceMapping`, `lambda:UpdateEventSourceMapping`, `lambda:GetFunction`; `logs:CreateLogGroup`, `logs:PutRetentionPolicy`. `GetFunction` se utiliza en los waiters V2 de creación/actualización. Crear Lambda puede requerir `iam:PassRole` limitado al rol de ejecución existente y a `lambda.amazonaws.com`. No se crean políticas ni se eluden denegaciones IAM. [Waiter de creación](https://docs.aws.amazon.com/cli/latest/reference/lambda/wait/function-active-v2.html), [waiter de actualización](https://docs.aws.amazon.com/cli/latest/reference/lambda/wait/function-updated-v2.html).
 
-El laboratorio ya denegó `apigateway:PUT`, según lo informado por el usuario. **No se probó ningún permiso real desde esta fase.** `UpdateIntegration` de HTTP API utiliza PATCH y requiere el permiso correspondiente `apigateway:PATCH`; la denegación de PUT no demuestra que PATCH esté permitido. Mantener `gateway.configurar=false` hasta revisar la autorización. Si PATCH también es rechazado, conservar la validación de lectura y completar la configuración manual autorizada, documentando la brecha de IE5. No se cambia de producto, crea otra API ni intenta importar OpenAPI para rodear la restricción. [Operación HTTP API](https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis-apiid-integrations-integrationid.html), [permisos API Gateway V2](https://docs.aws.amazon.com/service-authorization/latest/reference/list_apigatewayv2.html).
+El laboratorio ya denegó `apigateway:PUT`, según lo informado durante la preparación. **En el cierre documental no se repitieron comprobaciones IAM.** `UpdateIntegration` de HTTP API utiliza PATCH y requiere el permiso correspondiente `apigateway:PATCH`; la denegación de PUT no demuestra que PATCH esté permitido. Para una operación futura, mantener `gateway.configurar=false` hasta revisar la autorización. Si PATCH también es rechazado, conservar la validación de lectura y completar la configuración manual autorizada, documentando la operación pendiente. No se cambia de producto, crea otra API ni intenta importar OpenAPI para rodear la restricción. [Operación HTTP API](https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis-apiid-integrations-integrationid.html), [permisos API Gateway V2](https://docs.aws.amazon.com/service-authorization/latest/reference/list_apigatewayv2.html).
 
 El rol de ejecución Lambda necesita los permisos de consumidor/logs de [SQS_Lambda_CloudWatch.md](SQS_Lambda_CloudWatch.md). Crear/configurar el trigger con éxito no acredita que EC2 tenga permiso de enviar. Si el laboratorio bloquea alguno de estos permisos, el pipeline debe fallar e informar la operación/código sin volcar datos privados.
 
-## Evidencia pendiente
+## Evidencia de configuración y verificaciones funcionales
 
 Conservar ejecución/commit aprobados, recursos identificados y sus atributos efectivos. Después verificar publicación real desde Citas, recepción por Lambda y log correlacionado por `eventoId`, retención/visibilidad/redrive y trigger sin errores. La solicitud debe continuar `PENDIENTE`. El caso DLQ debe demostrarse de forma controlada si lo solicita la evaluación, sin purgar datos existentes. API Gateway requiere flujo externo funcional y controles 401/403, además de que las integraciones apunten a Nginx.
 
-Esta fase prueba los contratos y salvaguardas con respuestas AWS simuladas. **No hay todavía evidencia real del aprovisionamiento/configuración IE5 ni del despliegue/demostración IE6.** El resultado escrito debe reflejar esos pendientes aunque las compilaciones e imágenes estén aprobadas.
+Las pruebas automatizadas de preparación utilizan respuestas AWS simuladas; no se confunden con la ejecución real de configuración enlazada al inicio. El despliegue posterior corresponde a la ejecución CI/CD registrada en [Estado_final_EFT.md](Estado_final_EFT.md). Un workflow correcto no acredita por sí solo todos los permisos, una creación completa de infraestructura ni cada prueba de entrega/DLQ; esas comprobaciones deben conservar evidencia propia.
 
 Referencias adicionales: [configurar SQS con Lambda](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html), [respuestas parciales de lotes](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html), [crear función y paquete](https://docs.aws.amazon.com/cli/latest/reference/lambda/create-function.html).
